@@ -2,7 +2,7 @@
 import { FARDSATT, XP_TABELL, xpForAvsnitt, levelKrav, nivaBonus, laggTillXp, sakerhetslage, formatYta, rensaTillstand } from './regler.js';
 import { skapaVarld, STORLEK, RUTA, MITT, MARK_NAMN } from './varld.js';
 import { NPH, STADIER, radie, skapaNatur, passera, vaxa, sprid, boost, gronYtaM2, raknaStadier } from './natur.js';
-import { lasGpx, promenadId, tillVarld, segment } from './gpx.js';
+import { lasGpx, promenadId, tillVarld, segment, lokalDag } from './gpx.js';
 import { kodaNatur, avkodaNatur } from './sparning.js';
 import { skapaKamera, skapaRitare, ritaFigur, KARAKTARER } from './rendering.js';
 import { oppnaPanel, stangPanel, panelId, dialog, toast, esc } from './paneler.js';
@@ -26,7 +26,7 @@ const joy = { x: 0, y: 0 };
 // ---------- Spelklocka ----------
 // Riktig tid plus simulatorns "+1 dygn". Allt som växer räknas mot den här klockan.
 const spelNu = () => Date.now() + S.dagOffsetMs;
-const spelDag = () => Math.floor(spelNu() / DYGN);
+const spelDag = () => lokalDag(spelNu());   // lokal kalenderdag, samma som för importerade promenader
 
 function nollstallNatur() {
   N.vaxt.fill(0); N.puls.fill(0); N.besok.fill(0); N.dag.fill(0); N.avstand.fill(255); N.stadium.fill(0); N.aktiva.clear();
@@ -48,8 +48,20 @@ function laddaFran(text) {
   avkodaNatur(N, d.natur);   // kastar utan att röra N om strängen är trasig
   S = rent;
 }
-let gammalVarld = false;
-{ const t = lagra.las(NYCKEL); if (t) { try { laddaFran(t); } catch { S = nytt(); nollstallNatur(); gammalVarld = true; } } }
+// En sparning som inte går att läsa kopieras undan innan ett nytt spel skriver över den.
+let gammalVarld = null;
+{
+  const t = lagra.las(NYCKEL);
+  if (t) {
+    try { laddaFran(t); } catch {
+      lagra.skriv(`${NYCKEL}-gammal`, t);
+      let v = null; try { v = JSON.parse(t).v; } catch { v = null; }
+      gammalVarld = v === 1 ? 'Den gamla byvärlden kunde inte flyttas – ny öken skapad. En kopia finns kvar.'
+        : 'Sparningen kunde inte läsas – ett nytt spel startade. En kopia finns kvar.';
+      S = nytt(); nollstallNatur();
+    }
+  }
+}
 let noter = []; try { noter = JSON.parse(lagra.las(NOTNYCKEL) || '[]'); } catch { noter = []; }
 const sparaNoter = () => lagra.skriv(NOTNYCKEL, JSON.stringify(noter));
 
@@ -266,6 +278,7 @@ function visaImport() {
 }
 filval.onchange = async () => {
   const fil = filval.files && filval.files[0]; if (!fil) return;
+  if (fil.size > 30 * 1024 * 1024) { dialog('Filen är större än 30 MB och ser inte ut som en promenad. Välj en GPX-fil från Samsung Health.'); return; }
   let text;
   try { text = await fil.text(); } catch { dialog('Filen kunde inte läsas.'); return; }
   importera(text);
@@ -293,7 +306,7 @@ function spelaUpp(nu) {
   const u = uppspelning, fs = FARDSATT[u.fs];
   const mal = Math.ceil(u.segs.length * Math.min(1, (nu - u.start) / UPPSPELNING_MS));
   for (; u.k < mal; u.k++) {
-    const g = u.segs[u.k], dag = Math.floor(g.t / DYGN);
+    const g = u.segs[u.k], dag = lokalDag(g.t);
     if (g.paus) {
       if (fs.livskraft) uppd(passera(N, varld, g.x0 + g.dx, g.y0 + g.dy, S.level, { flyttatM: 0, minuter: g.minuter, dag }));
       u.pausMin += g.minuter;
@@ -481,7 +494,7 @@ const PANELER = {
   importera: () => kraverStopp('Import') && visaImport(),
   statistik: () => kraverStopp('Statistik') && visaStatistik(),
   karaktar: () => kraverStopp('Karaktärsbyte') && visaKaraktar(),
-  installningar: () => kraverStopp('Inställningar') && visaInstallningar(),
+  installningar: () => { if (uppspelning) { toast('Vänta tills promenaden spelats upp'); return; } if (kraverStopp('Inställningar')) visaInstallningar(); },
   regler: visaRegler, om: visaOm,
 };
 
@@ -491,7 +504,7 @@ uppdateraKontroller();
 addEventListener('visibilitychange', () => { if (document.hidden && !uppspelning) spara(); });
 addEventListener('pagehide', () => { if (!uppspelning) spara(); });
 matSim(); uppdateraHud();
-if (gammalVarld) { spara(); toast('Den gamla byvärlden kunde inte flyttas – ny öken skapad', 4000); }
+if (gammalVarld) { spara(); toast(gammalVarld, 5000); }
 if (!S.karaktar) visaKaraktar(true);
 requestAnimationFrame(ram);
 }

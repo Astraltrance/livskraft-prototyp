@@ -10,16 +10,31 @@ function attr(tagg, namn) {
   return m ? Number(m[1]) : NaN;
 }
 
+const MIN_T = Date.UTC(2000, 0, 1), MAX_T = Date.UTC(2100, 0, 1); // rimliga tider; annat räknas som saknat
+const DYGN = 86400000;
+
+// Kalenderdagen i telefonens tidszon (inte UTC), så att dygnsgränsen ligger vid midnatt.
+export function lokalDag(t) {
+  return Math.floor((t - new Date(t).getTimezoneOffset() * 60000) / DYGN);
+}
+
+// Linjär genomläsning: texten delas vid varje <trkpt, och en punkts innehåll letas bara
+// fram till nästa punkt. Trasiga filer med oavslutade taggar blir då inte kvadratiskt långsamma.
 export function lasGpx(text) {
+  const delar = String(text ?? '').split('<trkpt');
   const pkt = [];
   let saknarTid = false;
-  const re = /<trkpt\b([^>]*?)(?:\/>|>([\s\S]*?)<\/trkpt>)/g;
-  for (let m; (m = re.exec(String(text ?? ''))); ) {
-    const lat = attr(m[1], 'lat'), lon = attr(m[1], 'lon');
+  for (let k = 1; k < delar.length; k++) {
+    const d = delar[k];
+    if (!/^[\s/>]/.test(d)) continue; // t.ex. <trkptx
+    const slut = d.indexOf('>');
+    if (slut < 0) continue;
+    const lat = attr(d.slice(0, slut), 'lat'), lon = attr(d.slice(0, slut), 'lon');
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-    const tm = (m[2] || '').match(/<time>([^<]+)<\/time>/);
+    const kropp = d.slice(slut + 1), stopp = kropp.indexOf('</trkpt>');
+    const tm = (stopp < 0 ? kropp : kropp.slice(0, stopp)).match(/<time>([^<]{1,64})<\/time>/);
     const t = tm ? Date.parse(tm[1].trim()) : NaN;
-    if (!Number.isFinite(t)) { saknarTid = true; continue; }
+    if (!(t >= MIN_T && t < MAX_T)) { saknarTid = true; continue; }
     pkt.push({ lat, lon, t });
   }
   if (!pkt.length) throw new Error(saknarTid ? 'Rutten saknar tider' : 'Filen innehåller ingen rutt');

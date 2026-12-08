@@ -1,6 +1,6 @@
 // Gles sparning av naturlagret: bara påverkade rutor, som base64.
 // Format: version (1 byte), antal (varint), sedan per ruta i stigande ordning:
-// indexdelta (varint), stadium, round(vaxt×16) (varint), round(puls×200) (1 byte),
+// indexdelta (varint), stadium, ceil(vaxt×16) (varint), round(puls×200) (1 byte),
 // besok, avstand, dag (2 byte).
 const VERSION = 1;
 
@@ -19,7 +19,7 @@ export function kodaNatur(N) {
   for (const i of index) {
     varint(i - forra); forra = i;
     b.push(N.stadium[i]);
-    varint(Math.round(N.vaxt[i] * 16));
+    varint(Math.ceil(N.vaxt[i] * 16 - 1e-6)); // uppåt: växt får aldrig krympa vid laddning
     b.push(Math.min(255, Math.round(N.puls[i] * 200)), N.besok[i], N.avstand[i], N.dag[i] & 255, N.dag[i] >>> 8);
   }
   let s = '';

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Livskraft – prototyp</title>
+<meta name="claude:search" content="Spelbar konceptprototyp av ett naturspel där en grå, vilande karta väcks till liv när spelaren rör sig. Styr en figur med joystick eller GPS, välj färdsätt, se XP, level, säkerhetslås och grönlagd yta växa. Innehåller anteckningar för att utvärdera reglerna. Liknar ett avslappnat utforsknings- och platsbaserat spel.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: lugn, varm naturvandring – inga krav, bara upptäckt.
+   IDEA: en fältbiologs illustrerade karta som färgläggs medan man går.
+   PICTURE: kartan själv fyller skärmen; grått blir grönt runt figuren.
+   COLOUR and TYPE: grå vilande värld, naturgrönt för liv, solgult för XP; Nunito.
+   LAYOUT: helskärmskarta, HUD överst, knappar till höger, simulatorfält nederst. */
+:root{color-scheme:light dark;
+  --panel:light-dark(rgba(255,255,255,.93),rgba(19,28,23,.92));
+  --ink:light-dark(#17241c,#e6eee8);--mjuk:light-dark(#5b6b61,#9fb2a6);
+  --linje:light-dark(rgba(23,36,28,.14),rgba(230,238,232,.14));
+  --liv:light-dark(#2f8a4c,#7fd49a);--sol:#e9b949;--varn:#d9822b;--las:#c2453b;
+  --knapp:light-dark(#eef3ef,#24332a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none}
+body{background:#2a2f2c;color:var(--ink);font:16px/1.45 Nunito,system-ui,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
+#karta{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+button,select,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;min-width:44px;border:0;border-radius:12px;background:var(--knapp);padding:0 12px;font-weight:700;cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--liv);outline-offset:2px}
+button[aria-pressed=true]{background:var(--liv);color:#fff}
+button:disabled{opacity:.45}
+.panel{background:var(--panel);backdrop-filter:blur(8px);border-radius:16px;box-shadow:0 4px 18px rgba(0,0,0,.25)}
+#hud{position:fixed;top:max(8px,env(safe-area-inset-top));left:8px;right:8px;padding:10px 12px;z-index:5}
+.rad{display:flex;align-items:center;gap:10px}
+#lvl{flex:none;width:46px;height:46px;border-radius:50%;background:var(--liv);color:#fff;display:grid;place-items:center;font-weight:800;line-height:1;text-align:center;font-size:18px}
+#lvl small{display:block;font-size:10px;font-weight:700}
+.xpbox{flex:1}
+.xpbar{height:10px;border-radius:5px;background:var(--linje);overflow:hidden}
+.xpbar i{display:block;height:100%;width:0;background:var(--sol);transition:width .3s}
+.liten{font-size:13px;color:var(--mjuk)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{font-size:13px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--knapp);white-space:nowrap}
+.chip.full{background:var(--liv);color:#fff}.chip.begransad{background:var(--varn);color:#fff}.chip.last{background:var(--las);color:#fff}
+#hoger{position:fixed;right:8px;top:calc(max(8px,env(safe-area-inset-top)) + 118px);display:flex;flex-direction:column;gap:8px;z-index:5}
+#hoger button{width:52px;height:52px;padding:0;font-size:12px;line-height:1.1}
+#kompass{display:inline-block;transition:transform .15s}
+#notknapp{position:fixed;right:8px;bottom:calc(var(--simh,210px) + 10px);z-index:9;background:var(--sol);color:#1d1a0e;box-shadow:0 3px 12px rgba(0,0,0,.3)}
+#sim{position:fixed;left:0;right:0;bottom:0;z-index:8;border-radius:16px 16px 0 0;padding:8px 10px calc(10px + env(safe-area-inset-bottom))}
+#sim header{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:800;color:var(--mjuk)}
+#sim header button{min-height:36px;font-size:13px}
+#simkropp{display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px;margin-top:6px}
+#sim.stangd #simkropp{display:none}
+#joy{width:120px;height:120px;border-radius:50%;background:var(--knapp);position:relative;touch-action:none;border:2px solid var(--linje)}
+#joy i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px;border-radius:50%;background:var(--liv);box-shadow:0 2px 8px rgba(0,0,0,.3)}
+#joy.av{opacity:.4}
+.kontroller{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-content:start}
+.kontroller .hel{grid-column:1/-1}
+select,input[type=range]{width:100%;min-height:44px}
+select{border-radius:12px;border:1px solid var(--linje);background:var(--knapp);padding:0 8px;font-size:16px}
+.seg{display:flex;gap:4px}.seg button{flex:1;padding:0}
+.fart{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}.fart input{flex:1}.fart output{min-width:62px;text-align:right;white-space:nowrap}
+#las{position:fixed;inset:0;z-index:7;display:none;place-items:center;background:rgba(20,10,8,.45);padding:24px}
+body[data-lage=last] #las{display:grid}
+#las div{max-width:320px;text-align:center;padding:18px}
+#las b{display:block;font-size:20px;color:var(--las);margin-bottom:6px}
+body[data-lage=begransad] .kraverStopp,body[data-lage=last] .kraverStopp{opacity:.45}
+#skarm{position:fixed;inset:0;z-index:30;background:#000;color:#777;display:none;place-items:center;text-align:center;padding:24px}
+#skarm.pa{display:grid}
+#bakom{position:fixed;inset:0;z-index:19;background:rgba(0,0,0,.35);display:none}
+#ark{position:fixed;left:0;right:0;bottom:0;z-index:20;max-height:82vh;overflow:auto;border-radius:18px 18px 0 0;padding:14px 16px calc(18px + env(safe-area-inset-bottom));display:none;user-select:text}
+#ark.pa,#bakom.pa{display:block}
+#ark h2{margin:0;font-size:22px}
+#ark .topp{display:flex;justify-content:space-between;align-items:center;gap:8px;position:sticky;top:-14px;background:var(--panel);padding:4px 0 8px}
+#ark h3{font-size:16px;margin:16px 0 6px}
+#ark p{margin:6px 0}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td,th{padding:7px 4px;border-bottom:1px solid var(--linje);text-align:left;vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap}
+textarea{width:100%;min-height:110px;border-radius:12px;border:1px solid var(--linje);background:var(--knapp);padding:10px;font-size:16px;resize:vertical}
+.knappar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.knappar button{flex:1 1 auto}
+.lista{display:grid;gap:8px}
+.lista button.val{display:flex;align-items:center;gap:12px;text-align:left;padding:8px 12px;min-height:64px}
+.lista button.val[aria-pressed=true]{outline:3px solid var(--liv);background:var(--knapp);color:inherit}
+.lista canvas{flex:none;width:48px;height:48px}
+.not{border:1px solid var(--linje);border-radius:12px;padding:8px 10px}
+.not .liten{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.not p{white-space:pre-wrap;overflow-wrap:anywhere}
+.ph{font-size:12px;font-weight:800;color:var(--varn);white-space:nowrap}
+#dialog{position:fixed;inset:0;z-index:40;display:none;place-items:center;background:rgba(0,0,0,.45);padding:20px}
+#dialog.pa{display:grid}
+#dialog .panel{max-width:360px;padding:18px}
+#toast{position:fixed;left:50%;top:calc(max(8px,env(safe-area-inset-top)) + 120px);transform:translateX(-50%);z-index:35;padding:10px 16px;border-radius:999px;background:var(--sol);color:#1d1a0e;font-weight:800;display:none;white-space:nowrap}
+#toast.pa{display:block;animation:in .25s ease-out}
+@keyframes in{from{opacity:0;transform:translate(-50%,-8px)}}
+@media (prefers-reduced-motion:reduce){#toast.pa{animation:none}.xpbar i{transition:none}}
+@media (max-width:360px){#simkropp{grid-template-columns:104px minmax(0,1fr)}#joy{width:104px;height:104px}}
+</style>
+</head>
+<body data-lage="full">
+<canvas id="karta" aria-label="Spelkarta"></canvas>
+
+<div id="hud" class="panel">
+  <div class="rad">
+    <div id="lvl"><span><small>LEVEL</small><span id="lvlnr">1</span></span></div>
+    <div class="xpbox">
+      <div class="rad" style="justify-content:space-between"><b id="xptext">0 / 250 XP</b><span class="liten" id="yta">Grönt: 0 m²</span></div>
+      <div class="xpbar"><i id="xpbar"></i></div>
+    </div>
+  </div>
+  <div class="chips">
+    <span class="chip" id="fartchip">0,0 km/h · Gång</span>
+    <span class="chip full" id="lagechip">Full tillgång</span>
+    <span class="chip" id="bonuschip">Bonus +0 %</span>
+  </div>
+</div>
+
+<div id="hoger">
+  <button id="bNorr" title="Norr upp"><span id="kompass">▲</span><br>Norr</button>
+  <button id="bCentrera" title="Centrera på mig">Mig</button>
+  <button id="bBoost" class="kraverStopp" title="Riktad livskraft">Boost</button>
+  <button id="bMeny" title="Meny">Meny</button>
+</div>
+
+<div id="las"><div class="panel"><b>Spelet är låst</b>Över 8 km/h är spelinteraktionen låst. Registreringen och naturens uppvaknande fortsätter. Stanna för att använda spelet.</div></div>
+
+<button id="notknapp">Anteckning</button>
+
+<section id="sim" class="panel" aria-label="Simulator">
+  <header><span>Simulator – inte en del av spelet</span><button id="bSimFall" aria-expanded="true">Dölj</button></header>
+  <div id="simkropp">
+    <div id="joy" aria-label="Joystick"><i></i></div>
+    <div class="kontroller">
+      <select id="fardsatt" class="hel" aria-label="Färdsätt"></select>
+      <label class="fart hel"><input type="range" id="hast" min="0" max="120" step="0.5" aria-label="Hastighet"><output id="hastut">5 km/h</output></label>
+      <div class="seg hel" role="group" aria-label="Tidsacceleration">
+        <button data-tid="1" aria-pressed="true">1×</button><button data-tid="10">10×</button><button data-tid="60">60×</button>
+      </div>
+      <button id="bFart" aria-pressed="false">Farthållare</button>
+      <button id="bSkarm">Skärm av</button>
+      <button id="bGps" aria-pressed="false">GPS</button>
+      <button id="bDygn">+1 dygn</button>
+    </div>
+  </div>
+</section>
+
+<div id="skarm"><div><b>Skärmen är avstängd</b><br>Säkerhetsbonus +25 % är aktiv.<br>Tryck för att tända.</div></div>
+<div id="bakom"></div>
+<section id="ark" class="panel" role="dialog" aria-modal="true"><div class="topp"><h2 id="arkTitel"></h2><button id="arkStang">Stäng</button></div><div id="arkKropp"></div></section>
+<div id="dialog"><div class="panel"><p id="dialogText"></p><div class="knappar" id="dialogKnappar"></div></div></div>
+<div id="toast" role="status"></div>
+
+<script type="module" src="js/spel.js"></script>
+</body>
+</html>

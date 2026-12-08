@@ -62,6 +62,7 @@ export function rensaTillstand(d, std, karaktarer, maxM) {
   const st = o.stat && typeof o.stat === 'object' ? o.stat : {};
   const sp = o.spelare && typeof o.spelare === 'object' ? o.spelare : {};
   const x = tal(sp.x, 0, maxM, null), y = tal(sp.y, 0, maxM, null);
+  const hemma = o.hemma && typeof o.hemma === 'object' ? o.hemma : null;
   return {
     level: Number.isInteger(o.level) && o.level >= 1 && o.level <= 100000 ? o.level : std.level,
     xp: tal(o.xp, 0, 1e9, std.xp), livXp: tal(o.livXp, 0, 1e12, std.livXp),
@@ -74,5 +75,11 @@ export function rensaTillstand(d, std, karaktarer, maxM) {
     boostKlarVid: tal(o.boostKlarVid, 0, 1e15, 0),
     visaRadie: typeof o.visaRadie === 'boolean' ? o.visaRadie : std.visaRadie,
     sparadVid: tal(o.sparadVid, 0, 1e15, Date.now()),
+    hemma: hemma && tal(hemma.lat, -90, 90, null) !== null && tal(hemma.lon, -180, 180, null) !== null
+      ? { lat: hemma.lat, lon: hemma.lon } : null,
+    dagOffsetMs: tal(o.dagOffsetMs, 0, 1e13, 0),
+    importerade: Array.isArray(o.importerade)
+      ? o.importerade.filter(v => typeof v === 'string' && v.length <= 40).slice(-500) : [],
+    senastTickMs: tal(o.senastTickMs, 0, 1e15, Date.now()),
   };
 }

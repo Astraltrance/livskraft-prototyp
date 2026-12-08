@@ -34,7 +34,13 @@ function nollstallNatur() {
 
 // ---------- Sparning ----------
 const sparData = () => JSON.stringify({ v: 2, S: { ...S, sparadVid: Date.now() }, natur: kodaNatur(N) });
-function spara() { lagra.skriv(NYCKEL, sparData()); }
+let sparFelVisat = false;
+function spara() {
+  if (lagra.skriv(NYCKEL, sparData())) { sparFelVisat = false; return; }
+  if (sparFelVisat) return;
+  sparFelVisat = true;
+  dialog('Spelet kunde inte sparas – webbläsarens lagring är full eller avstängd. Spara en kopia via Meny → Inställningar → Exportera, annars kan det senaste gå förlorat.');
+}
 function laddaFran(text) {
   const d = JSON.parse(text);
   if (!d || d.v !== 2 || !d.S || typeof d.natur !== 'string') throw new Error('okänt format');

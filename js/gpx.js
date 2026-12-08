@@ -44,16 +44,27 @@ export function tillVarld(pkt, hemma, mittM, maxM) {
   return { pts, utanfor };
 }
 
+// Punkterna slås ihop till fönster om minst 20 m nettoförflyttning eller 30 s, så att
+// GPS-brus när man står still (någon meter per sekund) blir paus i stället för rörelse.
+const FONSTER_M = 20, FONSTER_S = 30;
+
+function seg(a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, km = Math.hypot(dx, dy) / 1000, minuter = (b.t - a.t) / 60000;
+  const kmh = km / (minuter / 60);
+  return { x0: a.x, y0: a.y, dx, dy, km, minuter, kmh, t: a.t, paus: kmh < PAUS_KMH };
+}
+
 export function segment(pts) {
   const ut = [];
+  let a = pts[0];
   for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i];
-    const dx = b.x - a.x, dy = b.y - a.y, km = Math.hypot(dx, dy) / 1000;
-    const minuter = (b.t - a.t) / 60000;
-    if (!(minuter > 0)) continue;
-    const kmh = km / (minuter / 60);
-    if (kmh > MAX_KMH) continue;
-    ut.push({ x0: a.x, y0: a.y, dx, dy, km, minuter, kmh, t: a.t, paus: kmh < PAUS_KMH });
+    const b = pts[i], dt = (b.t - a.t) / 1000;
+    if (!(dt > 0)) continue;
+    const net = Math.hypot(b.x - a.x, b.y - a.y);
+    if (net < FONSTER_M && dt < FONSTER_S && i < pts.length - 1) continue;
+    const g = seg(a, b);
+    if (g.kmh <= MAX_KMH) ut.push(g);
+    a = b;
   }
   return ut;
 }

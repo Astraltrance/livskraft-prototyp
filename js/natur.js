@@ -84,7 +84,9 @@ function inomRadie(x, y, r, fn) {
 }
 
 function besok(N, i, k, dag) {
-  if (N.dag[i] !== dag + 1) { N.dag[i] = dag + 1; if (N.besok[i] < 255) N.besok[i]++; }
+  // Bara en senare dag än den senast räknade ger ett nytt besök: en äldre promenad som
+  // importeras efteråt kan annars räkna samma dag två gånger.
+  if (dag + 1 > N.dag[i]) { N.dag[i] = dag + 1; if (N.besok[i] < 255) N.besok[i]++; }
   N.avstand[i] = 0;
   const p = NPH.pulsVidBesok * k;
   if (p > N.puls[i]) N.puls[i] = p;

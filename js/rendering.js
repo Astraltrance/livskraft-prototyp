@@ -1,19 +1,18 @@
-// Kartrendering på canvas. Offscreen-bild 200×200 (1 px per ruta) + dekor vid inzoomning.
-import { MARK, STORLEK, RUTA } from './varld.js';
-import { stadium, PH } from './livskraft.js';
+// Kartrendering på canvas: offscreen-bild 1000×1000 (1 px per 10 m-ruta) med öken och
+// växtlighet, plus handritad dekor vid inzoomning.
+import { MARK, STORLEK, RUTA, MITT } from './varld.js';
+import { NPH } from './natur.js';
 
-// Färger per marktyp: [vilande, väckt, levande]
-const F = [];
-F[MARK.VAG]  = [[118, 118, 122], [134, 130, 116], [112, 132, 96]];
-F[MARK.STIG] = [[168, 168, 168], [184, 166, 126], [160, 172, 104]];
-F[MARK.HUS]  = [[96, 96, 100], [156, 128, 112], [104, 146, 96]];
-F[MARK.SJO]  = [[138, 142, 148], [72, 140, 186], [40, 122, 182]];
-F[MARK.A]    = [[150, 152, 158], [84, 152, 198], [52, 138, 194]];
-F[MARK.SKOG] = [[104, 104, 104], [72, 126, 72], [34, 102, 50]];
-F[MARK.PARK] = [[150, 150, 150], [132, 182, 112], [92, 172, 82]];
-F[MARK.FALT] = [[176, 176, 176], [212, 198, 124], [196, 204, 96]];
-F[MARK.BERG] = [[128, 128, 128], [146, 140, 124], [124, 144, 104]];
-F[MARK.ANG]  = [[164, 164, 164], [162, 196, 122], [122, 192, 92]];
+// Ökenfärger per marktyp.
+const MARKFARG = [];
+MARKFARG[MARK.SAND]  = [224, 198, 150];
+MARKFARG[MARK.DYN]   = [236, 208, 152];
+MARKFARG[MARK.STEN]  = [178, 154, 124];
+MARKFARG[MARK.PLATA] = [166, 116, 84];
+MARKFARG[MARK.FARA]  = [196, 172, 134];
+MARKFARG[MARK.SALT]  = [238, 234, 222];
+// Växtlighet per stadium: [färg, täckning]
+const VAXTFARG = [null, [[152, 192, 92], 0.55], [[104, 150, 68], 0.75], [[52, 108, 50], 0.85]];
 
 export function hash(i) {
   let x = Math.imul(i ^ 0x9e3779b9, 2654435761) >>> 0;
@@ -23,12 +22,13 @@ export function hash(i) {
 const lerp = (a, b, t) => a + (b - a) * t;
 const blanda = (c1, c2, t) => [lerp(c1[0], c2[0], t), lerp(c1[1], c2[1], t), lerp(c1[2], c2[2], t)];
 
-export function farg(typ, vit, i) {
-  const f = F[typ];
-  let c = vit < PH.vaktGrans
-    ? blanda(f[0], f[1], (vit / PH.vaktGrans) ** 2 * 0.35)       // svag förvarning
-    : blanda(f[1], f[2], Math.min(1, (vit - PH.vaktGrans) / (PH.levandeGrans - PH.vaktGrans)));
-  const n = (hash(i) - 0.5) * 12;
+// Färg för en ruta: marken, lite mörkare där det är fuktigt, med växtligheten ovanpå.
+export function farg(typ, fukt, st, besokt, i) {
+  let c = MARKFARG[typ] || MARKFARG[MARK.SAND];
+  c = c.map(v => v * (1 - 0.14 * fukt / 255));
+  if (st > 0) c = blanda(c, VAXTFARG[st][0], VAXTFARG[st][1] * (0.9 + 0.2 * hash(i + 3)));
+  else if (besokt) c = blanda(c, [196, 190, 120], 0.18); // spår av en promenad som inte grönskat än
+  const n = (hash(i) - 0.5) * 10;
   return c.map(v => Math.max(0, Math.min(255, Math.round(v + n))));
 }
 
@@ -64,16 +64,16 @@ export function ritaFigur(ctx, id, skala = 1, glod = true) {
   ctx.restore();
 }
 
-export function skapaKamera() { return { x: 1000, y: 1000, zoom: 1.6, vinkel: 0, folj: true }; }
+export function skapaKamera() { return { x: MITT, y: MITT, zoom: 1.6, vinkel: 0, folj: true }; }
 
-export function skapaRitare(canvas, varld) {
+export function skapaRitare(canvas, varld, N) {
   const ctx = canvas.getContext('2d');
   const off = document.createElement('canvas'); off.width = off.height = STORLEK;
   const octx = off.getContext('2d'), img = octx.createImageData(STORLEK, STORLEK);
   let smutsig = true;
 
   function uppdateraRuta(i) {
-    const c = farg(varld.typ[i], varld.vit[i], i), o = i * 4;
+    const c = farg(varld.typ[i], varld.fukt[i], N.stadium[i], N.besok[i] > 0, i), o = i * 4;
     img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
     smutsig = true;
   }
@@ -87,60 +87,7 @@ export function skapaRitare(canvas, varld) {
     return { x: kam.x + dx * c - dy * s, y: kam.y + dx * s + dy * c };
   }
 
-  function dekor(kam, w, h) {
-    const hornen = [[0, 0], [w, 0], [0, h], [w, h]].map(([a, b]) => skarmTillVarld(a, b, kam));
-    const xs = hornen.map(p => p.x), ys = hornen.map(p => p.y);
-    const x0 = Math.max(0, Math.floor(Math.min(...xs) / RUTA)), x1 = Math.min(STORLEK - 1, Math.floor(Math.max(...xs) / RUTA));
-    const y0 = Math.max(0, Math.floor(Math.min(...ys) / RUTA)), y1 = Math.min(STORLEK - 1, Math.floor(Math.max(...ys) / RUTA));
-    ctx.lineWidth = 0.5;
-    for (let ry = y0; ry <= y1; ry++) for (let rx = x0; rx <= x1; rx++) {
-      const i = ry * STORLEK + rx, t = varld.typ[i], st = stadium(varld.vit[i]);
-      const x = rx * RUTA, y = ry * RUTA, h1 = hash(i + 7), h2 = hash(i + 99991);
-      switch (t) {
-        case MARK.SKOG: {
-          const n = st === 2 ? 3 : 2;
-          for (let k = 0; k < n; k++) {
-            const cx = x + 2 + hash(i * 3 + k) * 6, cy = y + 2 + hash(i * 5 + k) * 6, r = st === 0 ? 2.2 : st === 1 ? 2.7 : 3.4;
-            ctx.fillStyle = st === 0 ? '#8d8d8d' : st === 1 ? '#5f9b5a' : '#2f7d3c';
-            ctx.strokeStyle = st === 0 ? '#6e6e6e' : '#1f5a2a';
-            ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill(); ctx.stroke();
-          }
-          break;
-        }
-        case MARK.PARK:
-          if (h1 < 0.3) { ctx.fillStyle = st === 0 ? '#9a9a9a' : '#4f9a4c'; ctx.beginPath(); ctx.arc(x + 5, y + 5, st === 2 ? 3.4 : 2.6, 0, 7); ctx.fill(); }
-          if (st === 2 && h2 < 0.5) blommor(x, y, i);
-          break;
-        case MARK.HUS:
-          ctx.fillStyle = st === 0 ? '#7c7c82' : st === 1 ? '#b17b63' : '#5f9a5a';
-          ctx.fillRect(x + 1.2, y + 1.2, 7.6, 7.6);
-          ctx.strokeStyle = st === 0 ? '#5d5d62' : '#5a3d2e'; ctx.strokeRect(x + 1.2, y + 1.2, 7.6, 7.6);
-          ctx.beginPath(); ctx.moveTo(x + 1.2, y + 5); ctx.lineTo(x + 8.8, y + 5); ctx.stroke();
-          if (st >= 1) { ctx.fillStyle = '#3f8a46'; ctx.fillRect(x + 1.2, y + 7, 1.4, 1.8); ctx.fillRect(x + 7.4, y + 6, 1.4, 2.8); }
-          break;
-        case MARK.ANG: case MARK.STIG:
-          if (st === 2) blommor(x, y, i); else if (st === 1 && h1 < 0.6) gras(x, y, i);
-          break;
-        case MARK.FALT:
-          ctx.strokeStyle = st === 0 ? 'rgba(120,120,120,.5)' : 'rgba(140,120,60,.5)';
-          ctx.beginPath(); for (let k = 2; k < 10; k += 3) { ctx.moveTo(x, y + k); ctx.lineTo(x + 10, y + k); } ctx.stroke();
-          if (st === 2 && h1 < 0.35) blommor(x, y, i);
-          break;
-        case MARK.SJO: case MARK.A:
-          if (h1 < 0.25) { ctx.strokeStyle = st === 0 ? 'rgba(200,200,200,.6)' : 'rgba(220,240,255,.7)'; ctx.beginPath(); ctx.moveTo(x + 2, y + 5); ctx.quadraticCurveTo(x + 5, y + 3.5, x + 8, y + 5); ctx.stroke(); }
-          if (st === 2 && h2 < 0.15) { ctx.fillStyle = '#4c9a4a'; ctx.beginPath(); ctx.arc(x + 5, y + 6, 1.6, 0.4, 6); ctx.lineTo(x + 5, y + 6); ctx.fill(); }
-          break;
-        case MARK.BERG:
-          if (h1 < 0.3) { ctx.fillStyle = st === 0 ? '#8f8f8f' : '#9b9180'; ctx.beginPath(); ctx.moveTo(x + 2, y + 8); ctx.lineTo(x + 5, y + 2); ctx.lineTo(x + 8, y + 8); ctx.fill(); }
-          if (st === 2 && h2 < 0.3) { ctx.fillStyle = '#4f8a4a'; ctx.beginPath(); ctx.arc(x + 7, y + 8, 1.4, 0, 7); ctx.fill(); }
-          break;
-        case MARK.VAG:
-          if (st >= 1 && h1 < (st === 2 ? 0.8 : 0.4)) { ctx.fillStyle = 'rgba(80,130,70,.7)'; ctx.beginPath(); ctx.arc(x + 1 + h2 * 8, y + 1 + h1 * 8, 0.9, 0, 7); ctx.arc(x + 1 + h1 * 8, y + 1 + h2 * 8, 0.7, 0, 7); ctx.fill(); }
-          break;
-      }
-    }
-  }
-  const BLOMFARG = ['#f5d142', '#e86a92', '#ffffff', '#9b7be0', '#f08a3c'];
+  const BLOMFARG = ['#f5d142', '#e86a92', '#ffffff', '#9b7be0'];
   function blommor(x, y, i) {
     for (let k = 0; k < 3; k++) {
       ctx.fillStyle = BLOMFARG[Math.floor(hash(i * 11 + k) * BLOMFARG.length)];
@@ -148,9 +95,60 @@ export function skapaRitare(canvas, varld) {
     }
   }
   function gras(x, y, i) {
-    ctx.strokeStyle = 'rgba(70,120,60,.7)'; ctx.beginPath();
-    for (let k = 0; k < 2; k++) { const gx = x + 2 + hash(i * 19 + k) * 6, gy = y + 3 + hash(i * 23 + k) * 5; ctx.moveTo(gx - 1, gy); ctx.lineTo(gx, gy - 2); ctx.lineTo(gx + 1, gy); }
+    ctx.strokeStyle = 'rgba(70,120,50,.75)'; ctx.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const gx = x + 1.5 + hash(i * 19 + k) * 7, gy = y + 3 + hash(i * 23 + k) * 6;
+      ctx.moveTo(gx - 1, gy); ctx.lineTo(gx - 0.3, gy - 2.2); ctx.moveTo(gx, gy); ctx.lineTo(gx + 0.8, gy - 2);
+    }
     ctx.stroke();
+  }
+  function buske(x, y, i) {
+    const cx = x + 3 + hash(i * 29) * 4, cy = y + 3 + hash(i * 31) * 4;
+    ctx.fillStyle = '#4f7f3a'; ctx.strokeStyle = '#335a26';
+    ctx.beginPath(); ctx.arc(cx, cy, 2.4, 0, 7); ctx.arc(cx + 1.8, cy + 0.8, 1.8, 0, 7); ctx.fill(); ctx.stroke();
+    blommor(x, y, i);
+  }
+  function trad(x, y, i) {
+    const cx = x + 4 + hash(i * 37) * 2, cy = y + 4 + hash(i * 41) * 2;
+    ctx.fillStyle = 'rgba(40,40,20,.25)'; ctx.beginPath(); ctx.ellipse(cx + 1.5, cy + 2, 4.5, 2, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#5b3e24'; ctx.lineWidth = 0.9; ctx.beginPath(); ctx.moveTo(cx, cy + 2); ctx.lineTo(cx, cy - 1); ctx.stroke();
+    ctx.lineWidth = 0.5; ctx.fillStyle = '#2f6a2e'; ctx.strokeStyle = '#1e4a20';
+    ctx.beginPath(); ctx.ellipse(cx, cy - 2, 4.6, 2.2, 0, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(140,200,110,.35)'; ctx.beginPath(); ctx.ellipse(cx - 1, cy - 2.8, 2.4, 0.9, 0, 0, 7); ctx.fill();
+  }
+
+  function dekor(kam, w, h) {
+    const hornen = [[0, 0], [w, 0], [0, h], [w, h]].map(([a, b]) => skarmTillVarld(a, b, kam));
+    const xs = hornen.map(p => p.x), ys = hornen.map(p => p.y);
+    const x0 = Math.max(0, Math.floor(Math.min(...xs) / RUTA)), x1 = Math.min(STORLEK - 1, Math.floor(Math.max(...xs) / RUTA));
+    const y0 = Math.max(0, Math.floor(Math.min(...ys) / RUTA)), y1 = Math.min(STORLEK - 1, Math.floor(Math.max(...ys) / RUTA));
+    ctx.lineWidth = 0.5;
+    for (let ry = y0; ry <= y1; ry++) for (let rx = x0; rx <= x1; rx++) {
+      const i = ry * STORLEK + rx, t = varld.typ[i], st = N.stadium[i];
+      const x = rx * RUTA, y = ry * RUTA, h1 = hash(i + 7), h2 = hash(i + 99991);
+      if (st <= 1) {
+        switch (t) {
+          case MARK.DYN:
+            if (h1 < 0.45) { ctx.strokeStyle = 'rgba(176,140,90,.55)'; ctx.beginPath(); ctx.moveTo(x, y + 6); ctx.quadraticCurveTo(x + 5, y + 3 + h2 * 2, x + 10, y + 6); ctx.stroke(); }
+            break;
+          case MARK.STEN:
+            if (h1 < 0.35) { ctx.fillStyle = '#8f7a62'; ctx.beginPath(); ctx.ellipse(x + 2 + h2 * 6, y + 3 + h1 * 12, 1.4, 1, h2 * 3, 0, 7); ctx.fill(); }
+            break;
+          case MARK.PLATA:
+            if (h1 < 0.3) { ctx.strokeStyle = 'rgba(110,70,48,.6)'; ctx.beginPath(); ctx.moveTo(x + 1, y + 2 + h2 * 6); ctx.lineTo(x + 5, y + 4); ctx.lineTo(x + 9, y + 2 + h1 * 20); ctx.stroke(); }
+            break;
+          case MARK.SALT:
+            if (h1 < 0.5) { ctx.strokeStyle = 'rgba(170,160,140,.7)'; ctx.beginPath(); ctx.moveTo(x, y + 5); ctx.lineTo(x + 4, y + 4 + h2 * 3); ctx.lineTo(x + 10, y + 5); ctx.moveTo(x + 4, y + 4 + h2 * 3); ctx.lineTo(x + 5, y + 10); ctx.stroke(); }
+            break;
+          case MARK.FARA:
+            if (h1 < 0.4) { ctx.fillStyle = '#a08a6c'; ctx.beginPath(); ctx.arc(x + 2 + h2 * 6, y + 2 + h1 * 15, 0.8, 0, 7); ctx.arc(x + 6 + h1 * 6, y + 7 - h2 * 4, 0.6, 0, 7); ctx.fill(); }
+            break;
+        }
+      }
+      if (st === 1) gras(x, y, i);
+      else if (st === 2) { gras(x, y, i); if (h1 < 0.6) buske(x, y, i); else blommor(x, y, i); }
+      else if (st === 3) trad(x, y, i);
+    }
   }
 
   function rita(kam, spelare, opt) {
@@ -158,22 +156,28 @@ export function skapaRitare(canvas, varld) {
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
     if (smutsig) { octx.putImageData(img, 0, 0); smutsig = false; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#2a2f2c'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#7d6548'; ctx.fillRect(0, 0, w, h);
     ctx.translate(w / 2, h / 2); ctx.rotate(kam.vinkel); ctx.scale(kam.zoom, kam.zoom); ctx.translate(-kam.x, -kam.y);
     ctx.imageSmoothingEnabled = kam.zoom < 1.2;
     ctx.drawImage(off, 0, 0, STORLEK * RUTA, STORLEK * RUTA);
     if (kam.zoom >= 1.2) dekor(kam, w, h);
+    if (opt.rutt && opt.rutt.length > 1) {
+      ctx.strokeStyle = 'rgba(40,90,200,.75)'; ctx.lineWidth = 2.5 / kam.zoom; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(opt.rutt[0].x, opt.rutt[0].y);
+      for (let k = 1; k < opt.rutt.length; k++) ctx.lineTo(opt.rutt[k].x, opt.rutt[k].y);
+      ctx.stroke();
+    }
     if (opt.visaRadie) {
-      ctx.strokeStyle = 'rgba(150,240,160,.9)'; ctx.lineWidth = 1.5 / kam.zoom; ctx.setLineDash([6 / kam.zoom, 4 / kam.zoom]);
+      ctx.strokeStyle = 'rgba(60,150,70,.9)'; ctx.lineWidth = 1.5 / kam.zoom; ctx.setLineDash([6 / kam.zoom, 4 / kam.zoom]);
       ctx.beginPath(); ctx.arc(spelare.x, spelare.y, opt.radieM, 0, 7); ctx.stroke(); ctx.setLineDash([]);
     }
     if (opt.boostLage) {
-      ctx.fillStyle = 'rgba(233,185,73,.12)'; ctx.strokeStyle = 'rgba(233,185,73,.95)'; ctx.lineWidth = 2 / kam.zoom;
-      ctx.beginPath(); ctx.arc(spelare.x, spelare.y, PH.boostRackvidd, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(233,185,73,.12)'; ctx.strokeStyle = 'rgba(200,140,40,.95)'; ctx.lineWidth = 2 / kam.zoom;
+      ctx.beginPath(); ctx.arc(spelare.x, spelare.y, NPH.boostRackvidd, 0, 7); ctx.fill(); ctx.stroke();
     }
     if (opt.boostEffekt) {
-      const e = opt.boostEffekt; ctx.strokeStyle = `rgba(255,230,120,${e.alfa})`; ctx.lineWidth = 3 / kam.zoom;
-      ctx.beginPath(); ctx.arc(e.x, e.y, PH.boostRadie * (2 - e.alfa), 0, 7); ctx.stroke();
+      const e = opt.boostEffekt; ctx.strokeStyle = `rgba(90,170,60,${e.alfa})`; ctx.lineWidth = 3 / kam.zoom;
+      ctx.beginPath(); ctx.arc(e.x, e.y, NPH.boostRadie * (2 - e.alfa), 0, 7); ctx.stroke();
     }
     ctx.save(); ctx.translate(spelare.x, spelare.y); ctx.rotate(-kam.vinkel); ctx.scale(1 / kam.zoom, 1 / kam.zoom);
     ritaFigur(ctx, opt.karaktar, 1.15); ctx.restore();

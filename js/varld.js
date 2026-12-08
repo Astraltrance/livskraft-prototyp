@@ -1,9 +1,10 @@
-// Påhittad värld: 200 × 200 rutor à 10 m (2 × 2 km). Ren logik, ingen DOM.
+// Påhittad öken: 1000 × 1000 rutor à 10 m (10 × 10 km). Ren logik, ingen DOM.
 
-export const MARK = { VAG: 0, STIG: 1, HUS: 2, SJO: 3, A: 4, SKOG: 5, PARK: 6, FALT: 7, BERG: 8, ANG: 9 };
-export const MARK_NAMN = ['Väg', 'Stig', 'Byggnad', 'Sjö', 'Vattendrag', 'Skog', 'Park', 'Fält', 'Berg', 'Äng'];
+export const MARK = { SAND: 0, DYN: 1, STEN: 2, PLATA: 3, FARA: 4, SALT: 5 };
+export const MARK_NAMN = ['Sandslätt', 'Sanddyn', 'Stenöken', 'Klippplatå', 'Uttorkad flodfåra', 'Saltsänka'];
 export const RUTA = 10;
-export const STORLEK = 200;
+export const STORLEK = 1000;
+export const MITT = (STORLEK * RUTA) / 2;
 
 function mulberry32(a) {
   return () => {
@@ -14,18 +15,21 @@ function mulberry32(a) {
   };
 }
 
-// Värdebrus med flera oktaver, värden ~0..1.
-function skapaBrus(rnd) {
-  const N = 64, g = new Float32Array(N * N).map(() => rnd());
+// Värdebrus utan upprepning: hash av heltalskoordinater.
+function skapaBrus(fro) {
+  const h = (x, y) => {
+    let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(fro, 2246822519);
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  };
   const s = t => t * t * (3 - 2 * t);
   const v = (x, y) => {
     const xi = Math.floor(x), yi = Math.floor(y), fx = s(x - xi), fy = s(y - yi);
-    const at = (a, b) => g[((b % N + N) % N) * N + ((a % N + N) % N)];
-    const top = at(xi, yi) * (1 - fx) + at(xi + 1, yi) * fx;
-    const bot = at(xi, yi + 1) * (1 - fx) + at(xi + 1, yi + 1) * fx;
-    return top * (1 - fy) + bot * fy;
+    const a = h(xi, yi) + (h(xi + 1, yi) - h(xi, yi)) * fx;
+    const b = h(xi, yi + 1) + (h(xi + 1, yi + 1) - h(xi, yi + 1)) * fx;
+    return a + (b - a) * fy;
   };
-  return (x, y) => (v(x / 24, y / 24) * 0.6 + v(x / 10 + 17, y / 10 + 5) * 0.3 + v(x / 4 + 40, y / 4) * 0.1);
+  return (x, y, skala) => v(x / skala, y / skala) * 0.55 + v(x / (skala / 2.3) + 31, y / (skala / 2.3) + 7) * 0.3 + v(x / (skala / 6) + 9, y / (skala / 6) + 53) * 0.15;
 }
 
 export function rutaVid(varld, xm, ym) {
@@ -35,83 +39,70 @@ export function rutaVid(varld, xm, ym) {
 }
 
 export function skapaVarld(fro = 42) {
-  const rnd = mulberry32(fro), brus = skapaBrus(rnd), brus2 = skapaBrus(rnd);
-  const S = STORLEK, typ = new Uint8Array(S * S);
-  const satt = (x, y, t) => { if (x >= 0 && y >= 0 && x < S && y < S) typ[y * S + x] = t; };
-  const hamta = (x, y) => (x >= 0 && y >= 0 && x < S && y < S ? typ[y * S + x] : -1);
+  const S = STORLEK, N = S * S, rnd = mulberry32(fro);
+  const hojd = skapaBrus(fro), dynmask = skapaBrus(fro + 1), fuktbrus = skapaBrus(fro + 2);
+  const typ = new Uint8Array(N), fukt = new Uint8Array(N);
+  const vinkel = rnd() * Math.PI, ca = Math.cos(vinkel), sa = Math.sin(vinkel);
 
-  // 1. Natur: berg i nordost, skog, fält och äng efter brus.
+  // 1. Platåer, stenöken, dynfält och sandslätt.
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const nordost = Math.max(0, 1 - Math.hypot(x - 185, y - 15) / 90);
-    const h = brus(x, y) * 0.7 + nordost * 0.75;
-    const f = brus2(x, y);
-    let t = MARK.ANG;
-    if (h > 0.78) t = MARK.BERG;
-    else if (f > 0.56) t = MARK.SKOG;
-    else if (f < 0.4) t = MARK.FALT;
-    typ[y * S + x] = t;
+    const h = hojd(x, y, 140), i = y * S + x;
+    if (h > 0.7) typ[i] = MARK.PLATA;
+    else if (h > 0.6) typ[i] = MARK.STEN;
+    else if (dynmask(x, y, 220) > 0.52) {
+      const band = Math.sin((x * ca + y * sa) / 6 + hojd(x, y, 40) * 9);
+      typ[i] = band > 0.25 ? MARK.DYN : MARK.SAND;
+    } else typ[i] = MARK.SAND;
   }
 
-  // 2. Sjö i sydväst.
-  const sjo = { x: 50 + rnd() * 10, y: 145 + rnd() * 10, r: 22 };
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const d = Math.hypot(x - sjo.x, (y - sjo.y) * 1.2) + (brus(x * 3, y * 3) - 0.5) * 14;
-    if (d < sjo.r) satt(x, y, MARK.SJO);
+  // 2. Saltsänkor.
+  const antalSalt = 3 + Math.floor(rnd() * 3);
+  for (let k = 0; k < antalSalt; k++) {
+    const cx = 80 + rnd() * (S - 160), cy = 80 + rnd() * (S - 160), r = 15 + rnd() * 22;
+    for (let y = Math.floor(cy - r * 1.6); y <= cy + r * 1.6; y++) for (let x = Math.floor(cx - r * 1.6); x <= cx + r * 1.6; x++) {
+      if (x < 0 || y < 0 || x >= S || y >= S) continue;
+      const d = Math.hypot(x - cx, (y - cy) * 1.3) + (hojd(x * 4, y * 4, 30) - 0.5) * 14;
+      if (d < r && typ[y * S + x] !== MARK.PLATA) typ[y * S + x] = MARK.SALT;
+    }
   }
 
-  // 3. Å från sjön österut mot kanten.
-  let ay = sjo.y - 4, fas = rnd() * 6;
-  for (let x = Math.floor(sjo.x + sjo.r - 4); x < S; x++) {
-    ay += Math.sin(x / 9 + fas) * 0.9 + (rnd() - 0.5) * 0.6;
-    ay = Math.max(20, Math.min(S - 5, ay));
-    for (let w = -1; w <= 1; w++) if (hamta(x, Math.round(ay) + w) !== MARK.SJO) satt(x, Math.round(ay) + w, MARK.A);
-  }
-
-  // 4. By: rutnät av vägar, kvarter med hus och parker.
-  const by = { x: 105, y: 85, r: 38 };
-  const iBy = (x, y) => Math.hypot(x - by.x, y - by.y) < by.r + (brus(x * 2, y * 2) - 0.5) * 12;
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    if (!iBy(x, y) || hamta(x, y) === MARK.SJO) continue;
-    const gx = (x - by.x + 1000) % 11, gy = (y - by.y + 1000) % 11;
-    if (gx === 0 || gy === 0) { satt(x, y, MARK.VAG); continue; }
-    const kvarter = Math.floor((x - by.x + 1000) / 11) * 31 + Math.floor((y - by.y + 1000) / 11) * 17;
-    const park = mulberry32(kvarter + fro)() < 0.18;
-    if (park) { satt(x, y, MARK.PARK); continue; }
-    const kant = gx === 1 || gx === 10 || gy === 1 || gy === 10;
-    const tomt = (gx % 3 !== 0) && (gy % 3 !== 0);
-    satt(x, y, tomt && !kant ? MARK.HUS : MARK.PARK);
-  }
-
-  // 5. Landsvägar ut från byn (bro över ån).
-  const vag = (x0, y0, x1, y1) => {
-    const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
-    for (let i = 0; i <= n; i++) {
-      const x = Math.round(x0 + (x1 - x0) * i / n), y = Math.round(y0 + (y1 - y0) * i / n + Math.sin(i / 14) * 3);
-      if (hamta(x, y) !== MARK.SJO) satt(x, y, MARK.VAG);
+  // 3. Uttorkade flodfåror: slingrande vandringar som ibland förgrenar sig.
+  const fara = (x, y, riktning, langd, bredd) => {
+    for (let n = 0; n < langd; n++) {
+      riktning += (rnd() - 0.5) * 0.35 + Math.sin(n / 23) * 0.04;
+      x += Math.cos(riktning); y += Math.sin(riktning);
+      if (x < 0 || y < 0 || x >= S || y >= S) return;
+      for (let dy = -bredd; dy <= bredd; dy++) for (let dx = -bredd; dx <= bredd; dx++) {
+        const px = Math.round(x) + dx, py = Math.round(y) + dy;
+        if (px >= 0 && py >= 0 && px < S && py < S && typ[py * S + px] !== MARK.SALT) typ[py * S + px] = MARK.FARA;
+      }
+      if (bredd > 0 && rnd() < 0.004) fara(x, y, riktning + (rnd() < 0.5 ? 0.9 : -0.9), langd * 0.4, bredd - 1);
     }
   };
-  vag(by.x, by.y, S - 1, by.y + 30);
-  vag(by.x, by.y, by.x - 10, S - 1);
-  vag(by.x, by.y, 0, by.y - 20);
-  vag(by.x, by.y, by.x + 20, 0);
-
-  // 6. Stigar: slumpvandringar genom natur.
-  for (let s = 0; s < 7; s++) {
-    let x = Math.floor(rnd() * S), y = Math.floor(rnd() * S), dx = rnd() < 0.5 ? 1 : -1, dy = 0;
-    for (let i = 0; i < 160; i++) {
-      const t = hamta(x, y);
-      if (t === MARK.SKOG || t === MARK.FALT || t === MARK.ANG || t === MARK.BERG || t === MARK.PARK) satt(x, y, MARK.STIG);
-      if (rnd() < 0.15) [dx, dy] = rnd() < 0.5 ? [rnd() < 0.5 ? 1 : -1, 0] : [0, rnd() < 0.5 ? 1 : -1];
-      x = Math.max(0, Math.min(S - 1, x + dx)); y = Math.max(0, Math.min(S - 1, y + dy));
-    }
+  const antalFaror = 4 + Math.floor(rnd() * 3);
+  for (let k = 0; k < antalFaror; k++) {
+    const sida = Math.floor(rnd() * 4), p = 100 + rnd() * (S - 200);
+    const [x, y, r] = [[p, 0, Math.PI / 2], [S - 1, p, Math.PI], [p, S - 1, -Math.PI / 2], [0, p, 0]][sida];
+    fara(x, y, r + (rnd() - 0.5) * 0.6, 700 + rnd() * 500, 1);
   }
 
-  // Start: vägruta närmast byns mitt.
-  let start = { x: by.x * RUTA + 5, y: by.y * RUTA + 5 }, bast = Infinity;
-  for (let y = by.y - 12; y <= by.y + 12; y++) for (let x = by.x - 12; x <= by.x + 12; x++) {
-    const d = Math.hypot(x - by.x, y - by.y);
-    if (hamta(x, y) === MARK.VAG && d < bast) { bast = d; start = { x: x * RUTA + 5, y: y * RUTA + 5 }; }
+  // 4. Fukt: brus + närhet till fåror och sänkor (avståndskarta, max 25 rutor).
+  const avst = new Uint8Array(N).fill(255), ko = new Int32Array(N);
+  let huvud = 0, svans = 0;
+  for (let i = 0; i < N; i++) if (typ[i] === MARK.FARA || typ[i] === MARK.SALT) { avst[i] = 0; ko[svans++] = i; }
+  while (huvud < svans) {
+    const i = ko[huvud++], d = avst[i]; if (d >= 25) continue;
+    const x = i % S, y = (i / S) | 0;
+    if (x > 0 && avst[i - 1] > d + 1) { avst[i - 1] = d + 1; ko[svans++] = i - 1; }
+    if (x < S - 1 && avst[i + 1] > d + 1) { avst[i + 1] = d + 1; ko[svans++] = i + 1; }
+    if (y > 0 && avst[i - S] > d + 1) { avst[i - S] = d + 1; ko[svans++] = i - S; }
+    if (y < S - 1 && avst[i + S] > d + 1) { avst[i + S] = d + 1; ko[svans++] = i + S; }
+  }
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = y * S + x, nara = avst[i] <= 25 ? 1 - avst[i] / 26 : 0;
+    const torr = typ[i] === MARK.DYN ? 0.6 : 1;
+    fukt[i] = Math.min(255, Math.round((fuktbrus(x, y, 90) * 0.4 * torr + nara * 0.6) * 255));
   }
 
-  return { typ, vit: new Float32Array(S * S), start };
+  return { typ, fukt, start: { x: MITT + RUTA / 2, y: MITT + RUTA / 2 } };
 }

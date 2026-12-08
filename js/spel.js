@@ -1,93 +1,106 @@
-// Spelloop, simulator, HUD, säkerhetslås, paneler, sparning och GPS.
+// Spelloop, simulator, HUD, säkerhetslås, paneler, sparning, spelklocka och GPX-import.
 import { FARDSATT, XP_TABELL, xpForAvsnitt, levelKrav, nivaBonus, laggTillXp, sakerhetslage, formatYta, rensaTillstand } from './regler.js';
-import { skapaVarld, rutaVid, STORLEK, RUTA, MARK_NAMN } from './varld.js';
-import { PH, radie, tillampa, vaxa, boost, stadium, gronYtaM2 } from './livskraft.js';
-import { skapaGpsSparare, GPS_GRANS } from './gps.js';
+import { skapaVarld, STORLEK, RUTA, MITT, MARK_NAMN } from './varld.js';
+import { NPH, STADIER, radie, skapaNatur, passera, vaxa, sprid, boost, gronYtaM2, raknaStadier } from './natur.js';
+import { lasGpx, promenadId, tillVarld, segment } from './gpx.js';
+import { kodaNatur, avkodaNatur } from './sparning.js';
 import { skapaKamera, skapaRitare, ritaFigur, KARAKTARER } from './rendering.js';
 import { oppnaPanel, stangPanel, panelId, dialog, toast, esc } from './paneler.js';
 
 {
 const $ = s => document.querySelector(s);
 const NYCKEL = 'livskraft-proto-v1', NOTNYCKEL = 'livskraft-proto-noter';
+const DYGN = 86400000, MAX_IKAPP_DYGN = 30, UPPSPELNING_MS = 6000;
 const lagra = { las(k) { try { return localStorage.getItem(k); } catch { return null; } }, skriv(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } } };
 const tal = (n, d = 1) => n.toLocaleString('sv-SE', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 const varld = skapaVarld(42);
+const N = skapaNatur();
 const nytt = () => ({ level: 1, xp: 0, livXp: 0, stat: { totalM: 0, fysiskM: 0, fysiskMin: 0 }, fardsatt: 'gang', hastighet: 5,
-  tidsfaktor: 1, karaktar: null, spelare: { ...varld.start }, boostKlarVid: 0, visaRadie: true, sparadVid: Date.now() });
+  tidsfaktor: 1, karaktar: null, spelare: { ...varld.start }, boostKlarVid: 0, visaRadie: true, sparadVid: Date.now(),
+  hemma: null, dagOffsetMs: 0, importerade: [], senastTickMs: Date.now() });
 let S = nytt();
-let kmh = 0, skarmAv = false, farthallare = false, gpsPa = false, boostLage = false, boostEffekt = null;
+let kmh = 0, skarmAv = false, farthallare = false, boostLage = false, boostEffekt = null, uppspelning = null;
 const joy = { x: 0, y: 0 };
 
+// ---------- Spelklocka ----------
+// Riktig tid plus simulatorns "+1 dygn". Allt som växer räknas mot den här klockan.
+const spelNu = () => Date.now() + S.dagOffsetMs;
+const spelDag = () => Math.floor(spelNu() / DYGN);
+
+function nollstallNatur() {
+  N.vaxt.fill(0); N.puls.fill(0); N.besok.fill(0); N.dag.fill(0); N.avstand.fill(255); N.stadium.fill(0); N.aktiva.clear();
+}
+
 // ---------- Sparning ----------
-function kodaVit() {
-  const u = new Uint8Array(varld.vit.length);
-  for (let i = 0; i < u.length; i++) u[i] = Math.min(255, Math.round(varld.vit[i] * 20));
-  let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode.apply(null, u.subarray(i, i + 8192));
-  return btoa(s);
-}
-function avkodaVit(b64) {
-  const s = atob(b64); if (s.length !== varld.vit.length) throw new Error('fel storlek');
-  for (let i = 0; i < s.length; i++) varld.vit[i] = s.charCodeAt(i) / 20;
-}
-const sparData = () => JSON.stringify({ v: 1, S: { ...S, sparadVid: Date.now() }, vit: kodaVit() });
+const sparData = () => JSON.stringify({ v: 2, S: { ...S, sparadVid: Date.now() }, natur: kodaNatur(N) });
 function spara() { lagra.skriv(NYCKEL, sparData()); }
-function laddaFran(text, medTillvaxt) {
+function laddaFran(text) {
   const d = JSON.parse(text);
-  if (d.v !== 1 || !d.S || typeof d.vit !== 'string') throw new Error('okänt format');
+  if (!d || d.v !== 2 || !d.S || typeof d.natur !== 'string') throw new Error('okänt format');
   const rent = rensaTillstand(d.S, nytt(), Object.keys(KARAKTARER), STORLEK * RUTA - 1);
-  avkodaVit(d.vit);
+  avkodaNatur(N, d.natur);   // kastar utan att röra N om strängen är trasig
   S = rent;
-  if (medTillvaxt) {   // naturen växer medan spelet är stängt (max 30 dygn)
-    const min = Math.min(30 * 1440, Math.max(0, (Date.now() - (S.sparadVid || Date.now())) / 60000));
-    if (min > 1) vaxa(varld, min);
-  }
 }
-{ const t = lagra.las(NYCKEL); if (t) { try { laddaFran(t, true); } catch { S = nytt(); varld.vit.fill(0); } } }
+let gammalVarld = false;
+{ const t = lagra.las(NYCKEL); if (t) { try { laddaFran(t); } catch { S = nytt(); nollstallNatur(); gammalVarld = true; } } }
 let noter = []; try { noter = JSON.parse(lagra.las(NOTNYCKEL) || '[]'); } catch { noter = []; }
 const sparaNoter = () => lagra.skriv(NOTNYCKEL, JSON.stringify(noter));
 
 // ---------- Karta ----------
-const canvas = $('#karta'), ritare = skapaRitare(canvas, varld), kam = skapaKamera();
+const canvas = $('#karta'), ritare = skapaRitare(canvas, varld, N), kam = skapaKamera();
 kam.x = S.spelare.x; kam.y = S.spelare.y;
 const uppd = lista => { for (const i of lista) ritare.uppdateraRuta(i); };
 
-// ---------- Förflyttning, livskraft och XP ----------
+// Efterväxt och spridning fram till spelklockans nu, i högst 30 dygn och ett dygnsbyte i taget.
+function tick() {
+  const nu = spelNu();
+  let fran = Math.max(S.senastTickMs, nu - MAX_IKAPP_DYGN * DYGN);
+  while (fran < nu) {
+    const dagsSlut = (Math.floor(fran / DYGN) + 1) * DYGN, till = Math.min(nu, dagsSlut);
+    uppd(vaxa(N, varld, (till - fran) / DYGN));
+    if (till === dagsSlut) uppd(sprid(N, varld, dagsSlut / DYGN));
+    fran = till;
+  }
+  S.senastTickMs = Math.max(S.senastTickMs, nu);
+}
+
+function gePoang(xp) {
+  if (!(xp > 0)) return;
+  S.livXp += xp;
+  const r = laggTillXp(S, xp); S.level = r.level; S.xp = r.xp;
+  if (r.levelUpp) toast(`Level ${S.level}! Livskraftens radie: ${radie(S.level)} m`);
+}
+
+// ---------- Simulerad förflyttning ----------
 function forflytta(dx, dy, aktuellKmh, simMin) {
-  const fs = FARDSATT[S.fardsatt], d = Math.hypot(dx, dy), max = STORLEK * RUTA - 1;
+  const fs = FARDSATT[S.fardsatt], d = Math.hypot(dx, dy), max = STORLEK * RUTA - 1, dag = spelDag();
   if (d > 0) {
     const steg = Math.max(1, Math.ceil(d / 5));
     for (let k = 0; k < steg; k++) {
       const nx = S.spelare.x + dx / steg, ny = S.spelare.y + dy / steg;
       if (nx < 1 || ny < 1 || nx > max || ny > max) {
         S.spelare.x = Math.max(1, Math.min(max, nx)); S.spelare.y = Math.max(1, Math.min(max, ny));
-        if (!gpsPa) { joy.x = joy.y = 0; flyttaKnopp(0, 0); toast('Världens kant – prototypen är 2 × 2 km'); }
+        joy.x = joy.y = 0; flyttaKnopp(0, 0); toast('Öknens kant – världen är 10 × 10 km');
         break;
       }
       S.spelare.x = nx; S.spelare.y = ny;
-      if (fs.livskraft) uppd(tillampa(varld, nx, ny, S.level, { flyttatM: d / steg, minuter: simMin / steg }));
+      if (fs.livskraft) uppd(passera(N, varld, nx, ny, S.level, { flyttatM: d / steg, minuter: simMin / steg, dag }));
     }
   } else if (fs.livskraft && simMin > 0) {
-    uppd(tillampa(varld, S.spelare.x, S.spelare.y, S.level, { flyttatM: 0, minuter: simMin }));
+    uppd(passera(N, varld, S.spelare.x, S.spelare.y, S.level, { flyttatM: 0, minuter: simMin, dag }));
   }
-  const xp = xpForAvsnitt({ kmh: aktuellKmh, minuter: simMin, km: d / 1000, A: fs.A, skarmAv, level: S.level });
-  if (xp > 0) {
-    S.livXp += xp;
-    const r = laggTillXp(S, xp); S.level = r.level; S.xp = r.xp;
-    if (r.levelUpp) toast(`Level ${S.level}! Livskraftens radie: ${radie(S.level)} m`);
-  }
+  gePoang(xpForAvsnitt({ kmh: aktuellKmh, minuter: simMin, km: d / 1000, A: fs.A, skarmAv, level: S.level }));
   S.stat.totalM += d;
   if (fs.A > 0 && d > 0) { S.stat.fysiskM += d; S.stat.fysiskMin += simMin; }
 }
 
 // ---------- Loop ----------
-let senast = performance.now(), hudTid = 0, sparTid = 0, gpsSenast = 0;
+let senast = performance.now(), hudTid = 0, sparTid = 0, tickTid = 0;
 function ram(nu) {
   const dt = Math.min(1, (nu - senast) / 1000); senast = nu;   // tappade bildrutor ska inte äta simulerad tid
-  if (gpsPa) {
-    if (nu - gpsSenast > 15000) kmh = 0;
-    if (kmh === 0) forflytta(0, 0, 0, dt / 60);
-    uppd(vaxa(varld, dt / 60));
+  if (uppspelning) {
+    kmh = 0; spelaUpp(nu);
   } else {
     const m = Math.min(1, Math.hypot(joy.x, joy.y)), simMin = dt / 60 * S.tidsfaktor;
     kmh = m * S.hastighet;
@@ -98,35 +111,36 @@ function ram(nu) {
       dx = (ux * c - uy * s) * meter; dy = (ux * s + uy * c) * meter;
     }
     forflytta(dx, dy, kmh, simMin);
-    uppd(vaxa(varld, simMin));
   }
+  if (nu - tickTid > 1000) { tickTid = nu; tick(); }
   if (boostEffekt) { boostEffekt.alfa -= dt * 1.2; if (boostEffekt.alfa <= 0) boostEffekt = null; }
   if (kam.folj) { kam.x = S.spelare.x; kam.y = S.spelare.y; }
-  ritare.rita(kam, S.spelare, { visaRadie: S.visaRadie, radieM: radie(S.level), karaktar: S.karaktar, boostLage, boostEffekt });
+  ritare.rita(kam, S.spelare, { visaRadie: S.visaRadie, radieM: radie(S.level), karaktar: S.karaktar, boostLage, boostEffekt,
+    rutt: uppspelning ? uppspelning.rutt : null });
   if (nu - hudTid > 200) { hudTid = nu; uppdateraHud(); }
-  if (nu - sparTid > 10000) { sparTid = nu; spara(); }
+  if (nu - sparTid > 10000 && !uppspelning) { sparTid = nu; spara(); }
   requestAnimationFrame(ram);
 }
 
 // ---------- HUD och säkerhetslås ----------
 const LAGETEXT = { full: 'Full tillgång', begransad: 'Kartvy – avancerat kräver stopp', last: 'Låst över 8 km/h' };
-let lage = 'full', ytaCache = 0, ytaTid = 0;
+let lage = 'full', ytaCache = 0, ytaTid = -Infinity;
 function uppdateraHud() {
   const krav = levelKrav(S.level);
   $('#lvlnr').textContent = S.level;
   $('#xptext').textContent = `${Math.floor(S.xp)} / ${krav} XP`;
   $('#xpbar').style.width = `${Math.min(100, S.xp / krav * 100)}%`;
-  if (performance.now() - ytaTid > 1000) { ytaTid = performance.now(); ytaCache = gronYtaM2(varld); }
+  if (performance.now() - ytaTid > 1000) { ytaTid = performance.now(); ytaCache = gronYtaM2(N); }
   $('#yta').textContent = `Grönt: ${formatYta(ytaCache)}`;
-  $('#fartchip').textContent = `${tal(kmh)} km/h · ${FARDSATT[S.fardsatt].namn}${gpsPa ? ' · GPS' : ''}`;
-  const N = nivaBonus(S.level), Sb = skarmAv && FARDSATT[S.fardsatt].A > 0 ? 0.25 : 0;
-  $('#bonuschip').textContent = `Bonus +${tal((N + Sb) * 100, 1)} %${Sb ? ' (skärm av)' : ''}`;
+  $('#fartchip').textContent = uppspelning ? 'Spelar upp promenad' : `${tal(kmh)} km/h · ${FARDSATT[S.fardsatt].namn}`;
+  const Nb = nivaBonus(S.level), Sb = skarmAv && FARDSATT[S.fardsatt].A > 0 ? 0.25 : 0;
+  $('#bonuschip').textContent = `Bonus +${tal((Nb + Sb) * 100, 1)} %${Sb ? ' (skärm av)' : ''}`;
   const ny = sakerhetslage(kmh);
   if (ny !== lage) {
     lage = ny; document.body.dataset.lage = lage;
     const c = $('#lagechip'); c.className = `chip ${lage}`; c.textContent = LAGETEXT[lage];
     if (lage !== 'full') {
-      if (['statistik', 'karaktar', 'installningar', 'meny'].includes(panelId())) stangPanel();
+      if (['statistik', 'karaktar', 'installningar', 'meny', 'importera'].includes(panelId())) stangPanel();
       if (boostLage) { boostLage = false; toast('Boost avbruten – kräver stillastående'); }
     }
   }
@@ -170,15 +184,15 @@ $('#bCentrera').onclick = () => { kam.folj = true; };
 // ---------- Boost ----------
 $('#bBoost').onclick = () => {
   if (boostLage) { boostLage = false; return; }
-  if (!kraverStopp('Boost')) return;
+  if (!kraverStopp('Boost') || uppspelning) return;
   if (Date.now() < S.boostKlarVid) { toast('Boosten laddar'); return; }
-  boostLage = true; toast(`Tryck på kartan inom ${PH.boostRackvidd} m`);
+  boostLage = true; toast(`Tryck på kartan inom ${NPH.boostRackvidd} m`);
 };
 function utforBoost(p) {
   if (lage !== 'full') { boostLage = false; return; }
-  const r = boost(varld, S.spelare, p, S.level);
-  if (!r) { toast(`Utom räckhåll (max ${PH.boostRackvidd} m)`); return; }
-  uppd(r); boostLage = false; S.boostKlarVid = Date.now() + PH.boostLaddningS * 1000;
+  const r = boost(N, varld, S.spelare, p, spelDag());
+  if (!r) { toast(`Utom räckhåll (max ${NPH.boostRackvidd} m)`); return; }
+  uppd(r); boostLage = false; S.boostKlarVid = Date.now() + NPH.boostLaddningS * 1000;
   boostEffekt = { x: p.x, y: p.y, alfa: 1 };
 }
 
@@ -192,7 +206,7 @@ const joyFran = e => {
   const m = Math.hypot(x, y); if (m > 0.8) { x /= m; y /= m; }   // nära kanten = full fart
   joy.x = x; joy.y = y; flyttaKnopp(x, y);
 };
-joyEl.addEventListener('pointerdown', e => { if (gpsPa) return; joyPek = e.pointerId; joyEl.setPointerCapture(e.pointerId); joyFran(e); });
+joyEl.addEventListener('pointerdown', e => { if (uppspelning) return; joyPek = e.pointerId; joyEl.setPointerCapture(e.pointerId); joyFran(e); });
 joyEl.addEventListener('pointermove', e => { if (e.pointerId === joyPek) joyFran(e); });
 const joySlapp = e => {
   if (e.pointerId !== joyPek) return; joyPek = null;
@@ -200,15 +214,16 @@ const joySlapp = e => {
 };
 joyEl.addEventListener('pointerup', joySlapp); joyEl.addEventListener('pointercancel', joySlapp);
 
+const fardsattVal = (valt, utanFlyg = false) => Object.entries(FARDSATT).filter(([id]) => !utanFlyg || id !== 'flyg')
+  .map(([id, f]) => `<option value="${id}" ${id === valt ? 'selected' : ''}>${esc(f.namn)} – ${f.A === 1 ? 'XP 100 %' : f.A > 0 ? 'XP 25 %' : 'ingen XP'}</option>`).join('');
 const valj = $('#fardsatt');
-valj.innerHTML = Object.entries(FARDSATT).map(([id, f]) => `<option value="${id}">${esc(f.namn)} – ${f.A === 1 ? 'XP 100 %' : f.A > 0 ? 'XP 25 %' : 'ingen XP'}</option>`).join('');
+valj.innerHTML = fardsattVal(S.fardsatt);
 const hast = $('#hast');
 function visaHast() { $('#hastut').textContent = `${tal(S.hastighet)} km/h`; hast.value = S.hastighet; }
 function satHastMax() { hast.max = S.fardsatt === 'flyg' ? 900 : S.fardsatt === 'tag' ? 250 : 120; }
 valj.onchange = () => { S.fardsatt = valj.value; S.hastighet = FARDSATT[S.fardsatt].kmh; satHastMax(); visaHast(); };
 hast.oninput = () => { S.hastighet = +hast.value; $('#hastut').textContent = `${tal(S.hastighet)} km/h`; };
 document.querySelectorAll('[data-tid]').forEach(b => b.onclick = () => {
-  if (gpsPa) { toast('Tidsacceleration gäller bara simulerat läge'); return; }
   S.tidsfaktor = +b.dataset.tid;
   document.querySelectorAll('[data-tid]').forEach(x => x.setAttribute('aria-pressed', x === b));
 });
@@ -219,7 +234,7 @@ $('#bFart').onclick = () => {
 };
 $('#bSkarm').onclick = () => { skarmAv = true; $('#skarm').classList.add('pa'); };
 $('#skarm').onclick = () => { skarmAv = false; $('#skarm').classList.remove('pa'); };
-$('#bDygn').onclick = () => { vaxa(varld, 1440); ritare.uppdateraAlla(); toast('Naturen har vuxit ett dygn'); };
+$('#bDygn').onclick = () => { S.dagOffsetMs += DYGN; tick(); spara(); toast('Ett dygn har gått i öknen'); };
 $('#bSimFall').onclick = () => {
   const sim = $('#sim'), stangd = sim.classList.toggle('stangd');
   $('#bSimFall').textContent = stangd ? 'Visa' : 'Dölj'; $('#bSimFall').setAttribute('aria-expanded', !stangd);
@@ -228,38 +243,94 @@ $('#bSimFall').onclick = () => {
 const matSim = () => document.documentElement.style.setProperty('--simh', `${$('#sim').offsetHeight}px`);
 new ResizeObserver(matSim).observe($('#sim'));
 
-// ---------- GPS ----------
-let gpsId = null;
-const gpsSparare = skapaGpsSparare();
-function gpsFel(e) {
-  stoppaGps();
-  dialog(`GPS är inte tillgänglig här${e && e.message ? ` (${e.message})` : ''}. På en claude.ai-länk blockerar webbläsaren platsdata. Lägg prototypen på en egen https-adress, till exempel GitHub Pages, för att testa med riktig GPS. Simulerat läge fungerar som vanligt.`);
+// ---------- Importera promenad (GPX) ----------
+const filval = $('#gpxfil');
+let importFardsatt = 'gang';
+function visaImport() {
+  if (uppspelning) { toast('En promenad spelas redan upp'); return; }
+  const el = oppnaPanel('importera', 'Importera promenad', `
+    <p>Gå din promenad med mobilen i fickan och Samsung Health igång. Väl hemma hämtar du rutten hit, och öknen grönskar där du gick.</p>
+    <h3>Så exporterar du från Samsung Health</h3>
+    <p class="liten">Öppna Samsung Health → Träning → välj passet → menyn (⋮) → <b>Exportera som GPX-fil</b>. Spara filen och välj den här. Fungerar för gång, vandring och cykling.</p>
+    <h3>Färdsätt</h3><select id="impFs" aria-label="Färdsätt för promenaden">${fardsattVal(importFardsatt, true)}</select>
+    <p class="liten">Första promenaden bestämmer var du bor: dess startpunkt hamnar mitt i öknen. Samma fil kan bara importeras en gång.</p>
+    <div class="knappar"><button id="impVal" style="background:var(--liv);color:#fff">Välj GPX-fil</button></div>`);
+  el.querySelector('#impFs').onchange = e => { importFardsatt = e.target.value; };
+  el.querySelector('#impVal').onclick = () => { filval.value = ''; filval.click(); };
 }
-function startaGps() {
-  if (!('geolocation' in navigator)) return gpsFel();
-  try {
-    gpsId = navigator.geolocation.watchPosition(p => {
-      const nu = { lat: p.coords.latitude, lon: p.coords.longitude, t: p.timestamp, acc: p.coords.accuracy };
-      const r = gpsSparare.steg(nu);
-      if (r) { forflytta(r.dx, -r.dy, r.kmh, r.minuter); kmh = r.kmh; gpsSenast = performance.now(); }
-    }, gpsFel, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
-    gpsPa = true; joy.x = joy.y = 0; flyttaKnopp(0, 0); joyEl.classList.add('av');
-    $('#bGps').setAttribute('aria-pressed', 'true');
-    toast('GPS på – välj färdsätt manuellt');
-  } catch (e) { gpsFel(e); }
+filval.onchange = async () => {
+  const fil = filval.files && filval.files[0]; if (!fil) return;
+  let text;
+  try { text = await fil.text(); } catch { dialog('Filen kunde inte läsas.'); return; }
+  importera(text);
+};
+
+function importera(text) {
+  let pkt;
+  try { pkt = lasGpx(text); } catch (e) { dialog(`${e.message}. Välj en GPX-fil som exporterats från Samsung Health.`); return; }
+  const id = promenadId(pkt);
+  if (S.importerade.includes(id)) { dialog('Den här promenaden är redan importerad. Naturen har redan fått den.'); return; }
+  const hemma = S.hemma || { lat: pkt[0].lat, lon: pkt[0].lon };
+  const { pts, utanfor } = tillVarld(pkt, hemma, MITT, MITT);
+  const segs = segment(pts);
+  if (!segs.length) { dialog('Rutten innehåller ingen rörelse inom öknen.'); return; }
+  S.hemma = hemma;
+  S.importerade = [...S.importerade, id].slice(-500);
+  stangPanel(); boostLage = false; joy.x = joy.y = 0; flyttaKnopp(0, 0);
+  S.spelare = { x: pts[0].x, y: pts[0].y }; kam.folj = true;
+  uppspelning = { segs, k: 0, start: performance.now(), fs: importFardsatt, rutt: [{ x: pts[0].x, y: pts[0].y }],
+    fore: { level: S.level, yta: gronYtaM2(N), st: raknaStadier(N) }, xp: 0, km: 0, rorelseMin: 0, pausMin: 0, utanfor };
 }
-function stoppaGps() {
-  if (gpsId !== null) try { navigator.geolocation.clearWatch(gpsId); } catch {}
-  gpsId = null; gpsSparare.nollstall(); gpsPa = false; kmh = 0;
-  joyEl.classList.remove('av'); $('#bGps').setAttribute('aria-pressed', 'false');
+
+// Spelar upp alla segment på ca 6 s; varje segment påverkar naturen och ger XP som en riktig promenad.
+function spelaUpp(nu) {
+  const u = uppspelning, fs = FARDSATT[u.fs];
+  const mal = Math.ceil(u.segs.length * Math.min(1, (nu - u.start) / UPPSPELNING_MS));
+  for (; u.k < mal; u.k++) {
+    const g = u.segs[u.k], dag = Math.floor(g.t / DYGN);
+    if (g.paus) {
+      if (fs.livskraft) uppd(passera(N, varld, g.x0 + g.dx, g.y0 + g.dy, S.level, { flyttatM: 0, minuter: g.minuter, dag }));
+      u.pausMin += g.minuter;
+    } else {
+      if (fs.livskraft) {
+        const steg = Math.max(1, Math.ceil(g.km * 1000 / 5));
+        for (let s = 1; s <= steg; s++) {
+          uppd(passera(N, varld, g.x0 + g.dx * s / steg, g.y0 + g.dy * s / steg, S.level,
+            { flyttatM: g.km * 1000 / steg, minuter: g.minuter / steg, dag }));
+        }
+      }
+      const xp = xpForAvsnitt({ kmh: g.kmh, minuter: g.minuter, km: g.km, A: fs.A, skarmAv: true, level: S.level });
+      u.xp += xp; gePoang(xp);
+      u.km += g.km; u.rorelseMin += g.minuter;
+      S.stat.totalM += g.km * 1000;
+      if (fs.A > 0) { S.stat.fysiskM += g.km * 1000; S.stat.fysiskMin += g.minuter; }
+    }
+    S.spelare = { x: g.x0 + g.dx, y: g.y0 + g.dy };
+    u.rutt.push({ ...S.spelare });
+  }
+  if (u.k >= u.segs.length) { uppspelning = null; spara(); visaSammanfattning(u); }
 }
-$('#bGps').onclick = () => (gpsPa ? stoppaGps() : startaGps());
+
+function visaSammanfattning(u) {
+  const st = raknaStadier(N), yta = gronYtaM2(N), tid = m => `${Math.floor(m / 60)} h ${Math.round(m % 60)} min`;
+  const rader = [
+    ['Sträcka', `${tal(u.km, 2)} km`], ['Rörelsetid', tid(u.rorelseMin)], ['Pauser', tid(u.pausMin)],
+    ['XP (med säkerhetsbonus 25 %)', tal(u.xp, 0)], ['Level', u.fore.level === S.level ? `${S.level}` : `${u.fore.level} → ${S.level}`],
+    ['Ny grön yta', formatYta(Math.max(0, yta - u.fore.yta))], ['Grönt totalt', formatYta(yta)],
+    ...STADIER.slice(1).map((namn, k) => { const d = st[k + 1] - u.fore.st[k + 1]; return [namn, `${st[k + 1]} rutor (${d < 0 ? '−' : '+'}${Math.abs(d)})`]; }),
+  ];
+  if (u.utanfor) rader.push(['Punkter utanför öknen', `${u.utanfor}`]);
+  oppnaPanel('sammanfattning', 'Promenaden är hemma', `
+    <table>${rader.map(([a, b]) => `<tr><td>${esc(a)}</td><td class="n">${esc(b)}</td></tr>`).join('')}</table>
+    <p class="liten">Naturen fortsätter växa en tid där du gick, men den avtar dag för dag. Gå samma väg andra dagar så blir gräset buskar och till sist träd.</p>`);
+}
 
 // ---------- Paneler ----------
 const PHTAG = '<span class="ph">platshållare</span>';
 function visaMeny() {
   const k = lage === 'full';
   const el = oppnaPanel('meny', 'Meny', `<div class="lista">
+    <button data-p="importera" ${k ? '' : 'disabled'}>Importera promenad${k ? '' : ' – kräver stopp'}</button>
     <button data-p="statistik" ${k ? '' : 'disabled'}>Statistik${k ? '' : ' – kräver stopp'}</button>
     <button data-p="karaktar" ${k ? '' : 'disabled'}>Byt karaktär${k ? '' : ' – kräver stopp'}</button>
     <button data-p="installningar" ${k ? '' : 'disabled'}>Inställningar och sparning${k ? '' : ' – kräver stopp'}</button>
@@ -268,33 +339,43 @@ function visaMeny() {
   el.onclick = e => { const b = e.target.closest('[data-p]'); if (b) PANELER[b.dataset.p](); };
 }
 $('#bMeny').onclick = visaMeny;
+$('#bImport').onclick = () => PANELER.importera();
 
 function visaStatistik() {
-  let vakna = 0, levande = 0; for (const v of varld.vit) { const s = stadium(v); if (s >= 1) vakna++; if (s === 2) levande++; }
+  const st = raknaStadier(N);
   const rader = [
     ['Total färdsträcka', `${tal(S.stat.totalM / 1000, 2)} km`],
     ['Fysisk förflyttning', `${tal(S.stat.fysiskM / 1000, 2)} km`],
     ['Fysisk förflyttningstid', `${Math.floor(S.stat.fysiskMin / 60)} h ${Math.round(S.stat.fysiskMin % 60)} min`],
     ['Livstids-XP', tal(S.livXp, 1)], ['Level', S.level], ['Nivåbonus', `${tal(nivaBonus(S.level) * 100, 1)} %`],
-    ['Grönlagd yta', formatYta(gronYtaM2(varld))], ['Väckta rutor', vakna], ['Levande rutor', levande],
-    ['Livskraftens radie', `${radie(S.level)} m ${PHTAG}`],
+    ['Grönlagd yta', formatYta(gronYtaM2(N))],
+    ...STADIER.slice(1).map((namn, k) => [namn, `${st[k + 1]} rutor`]),
+    ['Importerade promenader', S.importerade.length], ['Hemma satt', S.hemma ? 'Ja' : 'Nej, sätts av första importen'],
+    ['Livskraftens radie', `${radie(S.level)} m`],
   ];
-  oppnaPanel('statistik', 'Statistik', `<table>${rader.map(([a, b]) => `<tr><td>${a}</td><td class="n">${b === rader[9][1] ? b : esc(b)}</td></tr>`).join('')}</table>
-    <p class="liten">Geografiska upptäckter och milstolpar är inte utformade ännu.</p>`);
+  oppnaPanel('statistik', 'Statistik', `<table>${rader.map(([a, b]) => `<tr><td>${esc(a)}</td><td class="n">${esc(b)}</td></tr>`).join('')}</table>
+    <p class="liten">Radien är en ${PHTAG}. Geografiska upptäckter och milstolpar är inte utformade ännu.</p>`);
 }
 
 function visaKaraktar(forsta = false) {
   const el = oppnaPanel('karaktar', forsta ? 'Välkommen' : 'Välj karaktär', `
-    ${forsta ? `<p>Du är en livskraft som väcker en grå, vilande värld. Allt du ser är en <b>prototyp</b> för att utvärdera reglerna.</p>
-    <p class="liten">Styr med joysticken nederst, välj färdsätt och prova 60× tid. Skriv synpunkter med den gula knappen <b>Anteckning</b>.</p><h3>Välj din karaktär</h3>` : `<p class="liten">Karaktären påverkar bara utseendet. ${PHTAG} – fullmånebyte är inte utformat.</p>`}
+    ${forsta ? `<p>Du är en livskraft i en öken på 10 × 10 km. Där du går grönskar sanden: först gräs, sedan buskar och blommor, till sist träd. Allt är en <b>prototyp</b> för att utvärdera reglerna.</p>
+    <p class="liten">Gå en promenad med Samsung Health och importera den efteråt via <b>Import</b>. Du kan också styra med simulatorn nederst. Skriv synpunkter med den gula knappen <b>Anteckning</b>.</p>
+    <div class="knappar"><button id="vImport">Importera promenad</button></div><h3>Välj din karaktär</h3>` : `<p class="liten">Karaktären påverkar bara utseendet. ${PHTAG} – fullmånebyte är inte utformat.</p>`}
     <div class="lista">${Object.entries(KARAKTARER).map(([id, k]) => `<button class="val" data-k="${id}" aria-pressed="${S.karaktar === id}"><canvas width="96" height="96" data-k="${id}"></canvas>${esc(k.namn)}</button>`).join('')}</div>`,
   { stang: !forsta });
   el.querySelectorAll('canvas').forEach(c => { const x = c.getContext('2d'); x.translate(48, 52); ritaFigur(x, c.dataset.k, 2.4, false); });
   el.onclick = e => {
+    if (e.target.closest('#vImport')) { if (!S.karaktar) S.karaktar = 'vandrare'; visaImport(); return; }
     const b = e.target.closest('[data-k]'); if (!b) return;
     S.karaktar = b.dataset.k; spara(); stangPanel();
     toast(`Du är nu ${KARAKTARER[S.karaktar].namn.toLowerCase()}`);
   };
+}
+
+function uppdateraKontroller() {
+  valj.value = S.fardsatt; satHastMax(); visaHast();
+  document.querySelectorAll('[data-tid]').forEach(x => x.setAttribute('aria-pressed', +x.dataset.tid === S.tidsfaktor));
 }
 
 function visaInstallningar() {
@@ -310,12 +391,12 @@ function visaInstallningar() {
   el.querySelector('#iRadie').onclick = e => { S.visaRadie = !S.visaRadie; e.target.setAttribute('aria-pressed', S.visaRadie); };
   el.querySelector('#iKopiera').onclick = () => kopiera(el.querySelector('#iExport'));
   el.querySelector('#iImportera').onclick = () => {
-    try { laddaFran(el.querySelector('#iImport').value.trim(), false); ritare.uppdateraAlla(); valj.value = S.fardsatt; satHastMax(); visaHast(); spara(); stangPanel(); toast('Import klar'); }
+    try { laddaFran(el.querySelector('#iImport').value.trim()); ritare.uppdateraAlla(); uppdateraKontroller(); tick(); spara(); stangPanel(); toast('Import klar'); }
     catch { dialog('Texten kunde inte läsas som en export från prototypen.'); }
   };
   el.querySelector('#iNoll').onclick = async () => {
-    if (await dialog('Nollställa level, XP och hela den väckta världen? Det går inte att ångra om du inte har en export.', ['Avbryt', 'Nollställ']) !== 'Nollställ') return;
-    S = nytt(); varld.vit.fill(0); ritare.uppdateraAlla(); valj.value = S.fardsatt; visaHast(); spara(); kam.folj = true; visaKaraktar(true);
+    if (await dialog('Nollställa level, XP, hemmet och hela den gröna öknen? Det går inte att ångra om du inte har en export.', ['Avbryt', 'Nollställ']) !== 'Nollställ') return;
+    S = nytt(); nollstallNatur(); ritare.uppdateraAlla(); uppdateraKontroller(); spara(); kam.folj = true; visaKaraktar(true);
   };
 }
 
@@ -324,31 +405,35 @@ function visaRegler() {
     <h3>XP (godkänt, Del 02–03)</h3>
     <table><tr><th>Hastighet</th><th class="n">XP/min</th><th class="n">XP/km</th><th class="n">Tak</th></tr>
     ${XP_TABELL.map((r, i) => `<tr><td>${['Till 6 km/h', '6–12 km/h', 'Över 12 km/h'][i]}</td><td class="n">${r.a}</td><td class="n">${r.b}</td><td class="n">${r.v} km/h</td></tr>`).join('')}</table>
-    <p class="liten">XP = (a × t + b × min(d, v × t / 60)) × A × (1 + S + N). Levelkrav round(250 × L^0,8). Säkerhetsbonus 25 % med skärm av, nivåbonus 0,2 % per level (max 10 %).</p>
+    <p class="liten">XP = (a × t + b × min(d, v × t / 60)) × A × (1 + S + N). Levelkrav round(250 × L^0,8). Importerade promenader har alltid säkerhetsbonus 25 % (mobilen i fickan). Pauser under 1 km/h ger ingen XP.</p>
     <h3>Säkerhet (godkänt, Del 04)</h3>
     <table><tr><td>0–1 km/h</td><td>Full tillgång</td></tr><tr><td>1–8 km/h</td><td>Karta och grundinfo</td></tr><tr><td>Över 8 km/h</td><td>Låst interaktion</td></tr></table>
-    <h3>Påhittade värden ${PHTAG}</h3>
+    <h3>Öknens växtlighet ${PHTAG}</h3>
     <table>
-      <tr><td>Livskraftens radie</td><td class="n">${PH.radieBas} m + ${PH.radiePerLevel} m/level, max ${PH.radieMax} m</td></tr>
-      <tr><td>Väcks vid</td><td class="n">vitalitet ${PH.vaktGrans}</td></tr>
-      <tr><td>Levande vid</td><td class="n">vitalitet ${PH.levandeGrans}</td></tr>
-      <tr><td>Stillastående tak</td><td class="n">${PH.stillaTak}</td></tr>
-      <tr><td>Egen tillväxt</td><td class="n">${PH.tillvaxtPerTimme}/timme</td></tr>
-      <tr><td>Boost</td><td class="n">${PH.boostRackvidd} m räckvidd, ${PH.boostRadie} m radie, ${PH.boostLaddningS} s laddning</td></tr>
-      <tr><td>XP-avsnitt</td><td class="n">varje bildruta</td></tr>
-      <tr><td>GPS-filter</td><td class="n">noggrannhet ≤ ${GPS_GRANS.maxNoggrannhetM} m, hopp > ${GPS_GRANS.maxKmh} km/h, drift < ${GPS_GRANS.driftM} m</td></tr>
-      <tr><td>Rutstorlek</td><td class="n">${RUTA} × ${RUTA} m</td></tr>
+      <tr><td>Tak per besöksdag</td><td class="n">1 dag: gräs · 2 dagar: buskar · 3+: träd</td></tr>
+      <tr><td>Efterväxt</td><td class="n">puls ${NPH.pulsVidBesok}, halveras var ${NPH.halveringDygn}:e dygn</td></tr>
+      <tr><td>Grannbonus</td><td class="n">+${NPH.grannBonus * 100} % per väckt granne</td></tr>
+      <tr><td>Gränser (växt)</td><td class="n">gräs ${NPH.gransGras}, buskar ${NPH.gransBuske}, träd ${NPH.gransTrad}, × (${NPH.fuktSkala[0]} − ${NPH.fuktSkala[1]} × fukt) ± ${NPH.slump * 100} %</td></tr>
+      <tr><td>Träd kräver</td><td class="n">${NPH.tradGrannar} grannar med buskar</td></tr>
+      <tr><td>Spridning</td><td class="n">${tal(NPH.spridChansBas * 100, 0)}–${tal((NPH.spridChansBas + NPH.spridChansFukt) * 100, 0)} % chans per dygn, max ${NPH.spridMaxRutor} rutor, bara gräs</td></tr>
+      <tr><td>Stillastående</td><td class="n">${NPH.stillaPerMin}/min, tak ${NPH.stillaTak}, väcker aldrig</td></tr>
+      <tr><td>Livskraftens radie</td><td class="n">${NPH.radieBas} m + ${NPH.radiePerLevel} m/level, max ${NPH.radieMax} m</td></tr>
+      <tr><td>Boost</td><td class="n">${NPH.boostRackvidd} m räckvidd, ${NPH.boostRadie} m radie, ${NPH.boostLaddningS} s laddning</td></tr>
+      <tr><td>Ikapp-växt när appen varit stängd</td><td class="n">högst ${MAX_IKAPP_DYGN} dygn</td></tr>
+      <tr><td>Rutstorlek</td><td class="n">${RUTA} × ${RUTA} m, ${STORLEK} × ${STORLEK} rutor</td></tr>
     </table>
-    <h3>Marktyper i världen</h3><p class="liten">${MARK_NAMN.join(', ')}.</p>`);
+    <h3>Marktyper i öknen</h3><p class="liten">${MARK_NAMN.join(', ')}. Fåror och saltsänkor är fuktigare och grönskar lättare.</p>`);
 }
 
 function visaOm() {
   oppnaPanel('om', 'Om prototypen', `
     <p>En slängbar prototyp för att känna på reglerna i Spelbeskrivning v0.1 – inte första versionen av spelet.</p>
-    <h3>Så testar du</h3>
-    <p>Dra joysticken för att gå. Välj färdsätt: gång, löpning och cykel ger full XP, osäker aktivitet 25 %, motorfordon ingen XP men grönlägger, flyg gör ingenting. Prova 10× eller 60× tid. <b>Farthållare</b> låter figuren gå vidare när du släpper, så att du kan trycka <b>Skärm av</b> och få säkerhetsbonusen. <b>+1 dygn</b> låter naturen växa.</p>
-    <h3>Simulerat</h3>
-    <p>Aktivitetsigenkänning, bakgrundsregistrering, riktig karta, arter och fullmånebyte finns inte. GPS fungerar bara när sidan ligger på en egen https-adress och skärmen är tänd.</p>
+    <h3>Så är det tänkt</h3>
+    <p>Du går med mobilen i fickan och Samsung Health igång. Hemma exporterar du passet som GPX-fil och importerar det här. Promenaden spelas upp, öknen grönskar där du gick och du ser vad den gav.</p>
+    <h3>Simulatorn</h3>
+    <p>Joysticken, färdsätt, 10×/60× tid och <b>+1 dygn</b> finns för att prova reglerna utan att gå. <b>Farthållare</b> + <b>Skärm av</b> ger säkerhetsbonusen.</p>
+    <h3>Inte med</h3>
+    <p>Aktivitetsigenkänning, bakgrundsregistrering, riktig karta, arter och fullmånebyte. En webbsida kan inte spåra i bakgrunden, därför GPX-import.</p>
     <h3>Data</h3><p>Allt sparas bara i den här webbläsaren. Använd Exportera för att spara utanför.</p>`);
 }
 
@@ -385,7 +470,9 @@ async function kopiera(ta) {
   catch { ta.hidden = false; ta.focus(); ta.select(); toast('Markerat – kopiera manuellt'); }
 }
 
+
 const PANELER = {
+  importera: () => kraverStopp('Import') && visaImport(),
   statistik: () => kraverStopp('Statistik') && visaStatistik(),
   karaktar: () => kraverStopp('Karaktärsbyte') && visaKaraktar(),
   installningar: () => kraverStopp('Inställningar') && visaInstallningar(),
@@ -393,11 +480,12 @@ const PANELER = {
 };
 
 // ---------- Start ----------
-valj.value = S.fardsatt; satHastMax(); visaHast();
-document.querySelectorAll('[data-tid]').forEach(x => x.setAttribute('aria-pressed', +x.dataset.tid === S.tidsfaktor));
-addEventListener('visibilitychange', () => { if (document.hidden) spara(); });
-addEventListener('pagehide', spara);
+tick();   // naturen växer ikapp för tiden appen var stängd
+uppdateraKontroller();
+addEventListener('visibilitychange', () => { if (document.hidden && !uppspelning) spara(); });
+addEventListener('pagehide', () => { if (!uppspelning) spara(); });
 matSim(); uppdateraHud();
+if (gammalVarld) { spara(); toast('Den gamla byvärlden kunde inte flyttas – ny öken skapad', 4000); }
 if (!S.karaktar) visaKaraktar(true);
 requestAnimationFrame(ram);
 }

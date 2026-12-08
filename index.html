@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Livskraft – prototyp</title>
-<meta name="claude:search" content="Spelbar konceptprototyp av ett naturspel där en grå, vilande karta väcks till liv när spelaren rör sig. Styr en figur med joystick eller GPS, välj färdsätt, se XP, level, säkerhetslås och grönlagd yta växa. Innehåller anteckningar för att utvärdera reglerna. Liknar ett avslappnat utforsknings- och platsbaserat spel.">
+<meta name="claude:search" content="Spelbar konceptprototyp av ett promenadspel där en öken på 10 × 10 km grönskar med gräs, buskar, blommor och träd där spelaren gått. Importera promenader som GPX-filer från Samsung Health eller styr med simulator, se XP, level och grön yta växa. Innehåller anteckningar för att utvärdera reglerna.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
 /* VOICE: lugn, varm naturvandring – inga krav, bara upptäckt.
-   IDEA: en fältbiologs illustrerade karta som färgläggs medan man går.
-   PICTURE: kartan själv fyller skärmen; grått blir grönt runt figuren.
-   COLOUR and TYPE: grå vilande värld, naturgrönt för liv, solgult för XP; Nunito.
+   IDEA: en fältbiologs illustrerade karta över en öken som grönskar där man gått.
+   PICTURE: kartan själv fyller skärmen; sand blir gräs, buskar och träd längs promenaderna.
+   COLOUR and TYPE: sandtoner för öknen, naturgrönt för liv, solgult för XP; Nunito.
    LAYOUT: helskärmskarta, HUD överst, knappar till höger, simulatorfält nederst. */
 :root{color-scheme:light dark;
   --panel:light-dark(rgba(255,255,255,.93),rgba(19,28,23,.92));
@@ -22,7 +22,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none}
-body{background:#2a2f2c;color:var(--ink);font:16px/1.45 Nunito,system-ui,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
+body{background:#7d6548;color:var(--ink);font:16px/1.45 Nunito,system-ui,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
 #karta{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
 button,select,input,textarea{font:inherit;color:inherit}
 button{min-height:44px;min-width:44px;border:0;border-radius:12px;background:var(--knapp);padding:0 12px;font-weight:700;cursor:pointer}
@@ -119,6 +119,7 @@ textarea{width:100%;min-height:110px;border-radius:12px;border:1px solid var(--l
   <button id="bNorr" title="Norr upp"><span id="kompass">▲</span><br>Norr</button>
   <button id="bCentrera" title="Centrera på mig">Mig</button>
   <button id="bBoost" class="kraverStopp" title="Riktad livskraft">Boost</button>
+  <button id="bImport" class="kraverStopp" title="Importera promenad">Import</button>
   <button id="bMeny" title="Meny">Meny</button>
 </div>
 
@@ -138,8 +139,7 @@ textarea{width:100%;min-height:110px;border-radius:12px;border:1px solid var(--l
       </div>
       <button id="bFart" aria-pressed="false">Farthållare</button>
       <button id="bSkarm">Skärm av</button>
-      <button id="bGps" aria-pressed="false">GPS</button>
-      <button id="bDygn">+1 dygn</button>
+      <button id="bDygn" class="hel">+1 dygn</button>
     </div>
   </div>
 </section>
@@ -149,6 +149,7 @@ textarea{width:100%;min-height:110px;border-radius:12px;border:1px solid var(--l
 <section id="ark" class="panel" role="dialog" aria-modal="true"><div class="topp"><h2 id="arkTitel"></h2><button id="arkStang">Stäng</button></div><div id="arkKropp"></div></section>
 <div id="dialog"><div class="panel"><p id="dialogText"></p><div class="knappar" id="dialogKnappar"></div></div></div>
 <div id="toast" role="status"></div>
+<input type="file" id="gpxfil" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden>
 
 <script type="module" src="js/spel.js"></script>
 </body>

@@ -90,7 +90,7 @@ textarea{width:100%;min-height:110px;border-radius:12px;border:1px solid var(--l
 #dialog{position:fixed;inset:0;z-index:40;display:none;place-items:center;background:rgba(0,0,0,.45);padding:20px}
 #dialog.pa{display:grid}
 #dialog .panel{max-width:360px;padding:18px}
-#toast{position:fixed;left:50%;top:calc(max(8px,env(safe-area-inset-top)) + 120px);transform:translateX(-50%);z-index:35;padding:10px 16px;border-radius:999px;background:var(--sol);color:#1d1a0e;font-weight:800;display:none;white-space:nowrap}
+#toast{position:fixed;left:50%;top:calc(max(8px,env(safe-area-inset-top)) + 120px);transform:translateX(-50%);z-index:35;padding:10px 16px;border-radius:999px;background:var(--sol);color:#1d1a0e;font-weight:800;display:none;width:max-content;max-width:calc(100vw - 24px);text-align:center;border-radius:18px}
 #toast.pa{display:block;animation:in .25s ease-out}
 @keyframes in{from{opacity:0;transform:translate(-50%,-8px)}}
 @media (prefers-reduced-motion:reduce){#toast.pa{animation:none}.xpbar i{transition:none}}

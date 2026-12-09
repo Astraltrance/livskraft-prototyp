@@ -107,3 +107,77 @@ export function spendera(N, varld, F, dygn) {
   if (antal > 0) for (const i of fuktflode(N, varld, antal)) betala(i, 'fukt');
   return satta;
 }
+
+function ruttRam(rutt, marginal) {
+  let x0 = STORLEK, y0 = STORLEK, x1 = -1, y1 = -1;
+  for (const i of rutt) {
+    const x = i % STORLEK, y = (i - x) / STORLEK;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  if (x1 < 0) return null;
+  return { x0: Math.max(0, x0 - marginal), y0: Math.max(0, y0 - marginal),
+    x1: Math.min(STORLEK - 1, x1 + marginal), y1: Math.min(STORLEK - 1, y1 + marginal) };
+}
+
+// Insidan av slutna rundor: rutor i ramen som varken är rutt eller nås från ramens kant.
+// Ordnade ytterst först (BFS från rutten inåt).
+export function insida(rutt) {
+  const ram = ruttRam(rutt, 1);
+  if (!ram) return [];
+  const B = ram.x1 - ram.x0 + 1, H = ram.y1 - ram.y0 + 1;
+  const mask = new Uint8Array(B * H); // 1 = rutt, 2 = ute/besökt
+  const ko = new Int32Array(B * H);
+  for (const i of rutt) { const x = i % STORLEK, y = (i - x) / STORLEK; mask[(y - ram.y0) * B + (x - ram.x0)] = 1; }
+  let in_ = 0, ut = 0;
+  const steg = (k, ok) => {
+    const x = k % B, y = (k - x) / B;
+    if (x > 0) ok(k - 1); if (x < B - 1) ok(k + 1); if (y > 0) ok(k - B); if (y < H - 1) ok(k + B);
+  };
+  const ute = k => { if (mask[k] === 0) { mask[k] = 2; ko[ut++] = k; } };
+  for (let x = 0; x < B; x++) { ute(x); ute((H - 1) * B + x); }
+  for (let y = 0; y < H; y++) { ute(y * B); ute(y * B + B - 1); }
+  while (in_ < ut) steg(ko[in_++], ute);
+  // BFS från rutten in i det som återstår (mask 0).
+  in_ = 0; ut = 0;
+  for (let k = 0; k < mask.length; k++) if (mask[k] === 1) ko[ut++] = k;
+  const resultat = [];
+  const inne = k => { if (mask[k] === 0) { mask[k] = 3; ko[ut++] = k; resultat.push((ram.y0 + (k - k % B) / B) * STORLEK + ram.x0 + k % B); } };
+  while (in_ < ut) steg(ko[in_++], inne);
+  return resultat;
+}
+
+const AXLAR = [[1, 0], [0, 1], [1, 1], [1, -1]];
+
+// Smala mellanrum: icke-gröna rutor där grönt finns åt båda hållen längs någon axel
+// och glappet totalt är högst gapMaxRutor rutor. Kortast glapp först.
+export function mellanrum(N, rutt) {
+  const G = FPH.gapMaxRutor, ram = ruttRam(rutt, G);
+  if (!ram) return [];
+  const gront = (x, y) => x >= 0 && y >= 0 && x < STORLEK && y < STORLEK && N.stadium[y * STORLEK + x] > 0;
+  const traff = [];
+  for (let y = ram.y0; y <= ram.y1; y++) for (let x = ram.x0; x <= ram.x1; x++) {
+    if (N.stadium[y * STORLEK + x] > 0) continue;
+    let bast = Infinity;
+    for (const [dx, dy] of AXLAR) {
+      let a = 0, b = 0;
+      for (let s = 1; s <= G && !a; s++) if (gront(x - dx * s, y - dy * s)) a = s;
+      if (!a) continue;
+      for (let s = 1; s <= G && !b; s++) if (gront(x + dx * s, y + dy * s)) b = s;
+      if (b && a + b - 1 <= G && a + b < bast) bast = a + b;
+    }
+    if (bast < Infinity) traff.push([bast, y * STORLEK + x]);
+  }
+  traff.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  return traff.map(t => t[1]);
+}
+
+// Köar passets insida och mellanrum för förrådet. Returnerar köad yta (m²) per kategori.
+export function koaPass(N, F, rutt) {
+  const inne = insida(rutt).filter(i => N.stadium[i] === 0);
+  const iInne = new Set(inne);
+  const gap = mellanrum(N, rutt).filter(i => !iInne.has(i));
+  for (const i of inne) F.malRunda.push(i);   // inte push(...lista): stora rundor spränger stacken
+  for (const i of gap) F.malGap.push(i);
+  for (const ko of [F.malRunda, F.malGap]) if (ko.length > FPH.malMax) ko.splice(0, ko.length - FPH.malMax);
+  return { runda: inne.length * FPH.rutaM2, gap: gap.length * FPH.rutaM2 };
+}

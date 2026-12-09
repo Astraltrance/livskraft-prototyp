@@ -104,5 +104,5 @@ export function skapaVarld(fro = 42) {
     fukt[i] = Math.min(255, Math.round((fuktbrus(x, y, 90) * 0.4 * torr + nara * 0.6) * 255));
   }
 
-  return { typ, fukt, start: { x: MITT + RUTA / 2, y: MITT + RUTA / 2 } };
+  return { typ, fukt, fuktBas: fukt.slice(), start: { x: MITT + RUTA / 2, y: MITT + RUTA / 2 } };   // fuktBas: orörd, oaser läggs på fukt
 }

@@ -2,6 +2,7 @@
 // på många dagar och växer en nivå per ny dag man passerar dem. Varje nivå ger mer fukt, en klick
 // grönska som sprids runt oasen och mer liv på kartan. Ren logik utan DOM.
 import { STORLEK, RUTA } from './varld.js';
+import { saRuta } from './forrad.js';
 
 export const OPH = {
   besok: 5, kmRuta: 1000, avstandM: 500, naraM: 100, maxNiva: 5,
@@ -77,4 +78,30 @@ export function tillampaOaser(varld, oaser) {
     if (varld.fukt[i] !== v) { varld.fukt[i] = v; andrade.push(i); }
   }
   return andrade;
+}
+
+// Sprider oasernas ransoner som gräs: varje oas schemalägger takt × dygn (högst det som återstår)
+// och sår hela rutor slumpvis runt sig – tätast nära (avstånd R·u²) och helst på fuktig mark.
+// Hittas ingen ledig ruta ligger ransonen kvar till nästa anrop. Returnerar sådda index.
+export function spridOaser(N, varld, oaser, dygn, slump = Math.random) {
+  const satta = [];
+  for (const o of oaser) {
+    if (!(o.ranson > 0) || !(dygn > 0)) continue;
+    o.att = Math.min(o.ranson, o.att + Math.min(o.ranson - o.att, o.takt * dygn));
+    if (o.ranson - o.att < 1) o.att = o.ranson;   // som förrådet: under 1 m² kvar räknas som allt
+    let antal = Math.floor(o.att / 100 + 1e-9);
+    const R = oasRadie(o);
+    for (let forsok = 50 * antal; antal > 0 && forsok > 0; forsok--) {
+      const r = R * slump() ** 2, v = slump() * 2 * Math.PI;
+      const x = o.x + r * Math.cos(v), y = o.y + r * Math.sin(v);
+      if (x < 0 || y < 0 || x >= STORLEK * RUTA || y >= STORLEK * RUTA) continue;
+      const i = Math.floor(y / RUTA) * STORLEK + Math.floor(x / RUTA), [mx, my] = mitt(i);
+      if (Math.hypot(mx - o.x, my - o.y) >= R) continue;   // rutans mitt inom zonen, som fukten
+      if (N.stadium[i] > 0 || slump() > 0.15 + 0.85 * varld.fukt[i] / 255) continue;
+      if (!saRuta(N, i)) continue;
+      satta.push(i); antal--;
+      o.ranson = Math.max(0, o.ranson - 100); o.att = Math.max(0, o.att - 100);
+    }
+  }
+  return satta;
 }

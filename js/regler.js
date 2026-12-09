@@ -123,3 +123,11 @@ function rensaOaser(lista, tal, maxM) {
   }
   return ut;
 }
+
+// Skalstock med fast längd (~100 px): avståndet avrundat till två värdesiffror, så att siffran
+// ändras vid varje zoomändring. px räknas från det avrundade avståndet, så stocken stämmer med kartan.
+export function skalstock(zoom, malPx = 100) {
+  const m = malPx / zoom, steg = 10 ** (Math.floor(Math.log10(m)) - 1), avrundat = Math.round(m / steg) * steg;
+  const text = avrundat >= 1000 ? `${String(+(avrundat / 1000).toFixed(1)).replace('.', ',')} km` : `${Math.round(avrundat)} m`;
+  return { text, px: Math.round(avrundat * zoom) };
+}

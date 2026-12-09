@@ -1,5 +1,5 @@
 // Spelloop, simulator, HUD, säkerhetslås, paneler, sparning, spelklocka och GPX-import.
-import { FARDSATT, XP_TABELL, xpForAvsnitt, levelKrav, nivaBonus, laggTillXp, sakerhetslage, formatYta, rensaTillstand } from './regler.js';
+import { FARDSATT, XP_TABELL, xpForAvsnitt, levelKrav, nivaBonus, laggTillXp, sakerhetslage, formatYta, rensaTillstand, skalstock } from './regler.js';
 import { skapaVarld, STORLEK, RUTA, MITT, MARK_NAMN } from './varld.js';
 import { NPH, STADIER, radie, skapaNatur, passera, vaxa, sprid, boost, gronYtaM2, raknaStadier } from './natur.js';
 import { lasGpx, promenadId, tillVarld, segment, lokalDag } from './gpx.js';
@@ -240,15 +240,14 @@ const zooma = f => { kam.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, kam.zoom *
 $('#bZoomIn').onclick = () => zooma(1.5);
 $('#bZoomUt').onclick = () => zooma(1 / 1.5);
 
-// Skalstock: längsta "jämna" avstånd som ryms på högst 110 px vid aktuell zoom.
-const SKALSTEG = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+// Skalstock: fast längd, siffran följer varje zoomändring (se skalstock i regler.js).
 let skalaZoom = 0;
 function uppdateraSkala() {
   if (kam.zoom === skalaZoom) return;
   skalaZoom = kam.zoom;
-  const m = SKALSTEG.filter(d => d * kam.zoom <= 110).pop() || SKALSTEG[0];
-  $('#skalaText').textContent = m >= 1000 ? `${m / 1000} km` : `${m} m`;
-  $('#skalaStreck').style.width = `${Math.round(m * kam.zoom)}px`;
+  const { text, px } = skalstock(kam.zoom);
+  $('#skalaText').textContent = text;
+  $('#skalaStreck').style.width = `${px}px`;
   $('#bZoomIn').disabled = kam.zoom >= ZOOM_MAX; $('#bZoomUt').disabled = kam.zoom <= ZOOM_MIN;
 }
 $('#bCentrera').onclick = () => { kam.folj = true; };

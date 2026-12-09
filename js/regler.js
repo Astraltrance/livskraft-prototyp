@@ -81,5 +81,21 @@ export function rensaTillstand(d, std, karaktarer, maxM) {
     importerade: Array.isArray(o.importerade)
       ? o.importerade.filter(v => typeof v === 'string' && v.length <= 40).slice(-500) : [],
     senastTickMs: tal(o.senastTickMs, 0, 1e15, Date.now()),
+    forrad: rensaForrad(o.forrad, tal),
+    oaser: Array.isArray(o.oaser) ? o.oaser.filter(p => p && typeof p === 'object'
+      && tal(p.x, 0, maxM, null) !== null && tal(p.y, 0, maxM, null) !== null).slice(0, 200).map(p => ({ x: p.x, y: p.y })) : [],
+  };
+}
+
+// Förrådets tillstånd: belopp i m², köer med ruttindex (heltal i världen, högst 200 000 vardera).
+function rensaForrad(f, tal) {
+  const o = f && typeof f === 'object' ? f : {};
+  const ko = k => Array.isArray(k) ? k.filter(i => Number.isInteger(i) && i >= 0 && i < 1000000).slice(-200000) : [];
+  const sp = o.spenderat && typeof o.spenderat === 'object' ? o.spenderat : {};
+  const forrad = tal(o.forrad, 0, 1e12, 0);
+  return {
+    forrad, attSprida: Math.min(forrad, tal(o.attSprida, 0, 1e12, 0)),
+    malRunda: ko(o.malRunda), malGap: ko(o.malGap),
+    spenderat: { runda: tal(sp.runda, 0, 1e12, 0), gap: tal(sp.gap, 0, 1e12, 0), fukt: tal(sp.fukt, 0, 1e12, 0) },
   };
 }

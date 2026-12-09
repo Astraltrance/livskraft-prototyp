@@ -82,8 +82,8 @@ export function rensaTillstand(d, std, karaktarer, maxM) {
       ? o.importerade.filter(v => typeof v === 'string' && v.length <= 40).slice(-500) : [],
     senastTickMs: tal(o.senastTickMs, 0, 1e15, Date.now()),
     forrad: rensaForrad(o.forrad, tal),
-    oaser: Array.isArray(o.oaser) ? o.oaser.filter(p => p && typeof p === 'object'
-      && tal(p.x, 0, maxM, null) !== null && tal(p.y, 0, maxM, null) !== null).slice(0, 200).map(p => ({ x: p.x, y: p.y })) : [],
+    oaser: rensaOaser(o.oaser, tal, maxM),
+    oasSpritt: tal(o.oasSpritt, 0, 1e12, 0),
   };
 }
 
@@ -102,4 +102,24 @@ function rensaForrad(f, tal) {
     mal: ko.slice(-200000),
     spenderat: { runda: tal(sp.runda, 0, 1e12, 0), gap: tal(sp.gap, 0, 1e12, 0), fukt: tal(sp.fukt, 0, 1e12, 0) },
   };
+}
+
+// Oaser: högst en per km-ruta (första vinner – slår ihop sparningar från tiden med en oas per 300 m),
+// nivå 1–5, spridningens belopp i m² med att ≤ ranson. Högst 100 (en per km² i en 10 × 10 km-värld).
+function rensaOaser(lista, tal, maxM) {
+  if (!Array.isArray(lista)) return [];
+  const sett = new Set(), ut = [];
+  for (const p of lista) {
+    if (!p || typeof p !== 'object') continue;
+    const x = tal(p.x, 0, maxM, null), y = tal(p.y, 0, maxM, null);
+    if (x === null || y === null) continue;
+    const km = `${Math.floor(x / 1000)},${Math.floor(y / 1000)}`;
+    if (sett.has(km)) continue;
+    sett.add(km);
+    const ranson = tal(p.ranson, 0, 1e6, 0);
+    ut.push({ x, y, niva: Number.isFinite(p.niva) ? Math.min(5, Math.max(1, Math.round(p.niva))) : 1, senastDag: Math.floor(tal(p.senastDag, 0, 1e6, 0)),
+      ranson, takt: tal(p.takt, 0, 1e6, 0), att: Math.min(ranson, tal(p.att, 0, 1e6, 0)) });
+    if (ut.length >= 100) break;
+  }
+  return ut;
 }

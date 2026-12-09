@@ -4,6 +4,7 @@ import { skapaVarld, STORLEK, RUTA, MITT, MARK_NAMN } from './varld.js';
 import { NPH, STADIER, radie, skapaNatur, passera, vaxa, sprid, boost, gronYtaM2, raknaStadier } from './natur.js';
 import { lasGpx, promenadId, tillVarld, segment, lokalDag } from './gpx.js';
 import { kodaNatur, avkodaNatur } from './sparning.js';
+import { FPH, skapaForrad, tjana, spendera, koaPass, nyaOaser, tillampaOaser } from './forrad.js';
 import { skapaKamera, skapaRitare, ritaFigur, KARAKTARER } from './rendering.js';
 import { oppnaPanel, stangPanel, panelId, dialog, toast, esc } from './paneler.js';
 
@@ -18,7 +19,7 @@ const varld = skapaVarld(42);
 const N = skapaNatur();
 const nytt = () => ({ level: 1, xp: 0, livXp: 0, stat: { totalM: 0, fysiskM: 0, fysiskMin: 0 }, fardsatt: 'gang', hastighet: 5,
   tidsfaktor: 1, karaktar: null, spelare: { ...varld.start }, boostKlarVid: 0, visaRadie: true, sparadVid: Date.now(),
-  hemma: null, dagOffsetMs: 0, importerade: [], senastTickMs: Date.now() });
+  hemma: null, dagOffsetMs: 0, importerade: [], senastTickMs: Date.now(), forrad: skapaForrad(), oaser: [] });
 let S = nytt();
 let kmh = 0, skarmAv = false, farthallare = false, boostLage = false, boostEffekt = null, uppspelning = null;
 const joy = { x: 0, y: 0 };
@@ -62,6 +63,9 @@ let gammalVarld = null;
     }
   }
 }
+// Världens fukt = basfukten + alla oaser. Körs efter varje laddning och nollställning.
+function aterstallFukt() { varld.fukt.set(varld.fuktBas); return tillampaOaser(varld, S.oaser); }
+aterstallFukt();
 let noter = []; try { noter = JSON.parse(lagra.las(NOTNYCKEL) || '[]'); } catch { noter = []; }
 const sparaNoter = () => lagra.skriv(NOTNYCKEL, JSON.stringify(noter));
 
@@ -77,6 +81,7 @@ function tick() {
   while (fran < nu) {
     const dagsSlut = (Math.floor(fran / DYGN) + 1) * DYGN, till = Math.min(nu, dagsSlut);
     uppd(vaxa(N, varld, (till - fran) / DYGN));
+    uppd(spendera(N, varld, S.forrad, (till - fran) / DYGN));
     if (till === dagsSlut) uppd(sprid(N, varld, dagsSlut / DYGN));
     fran = till;
   }
@@ -88,6 +93,23 @@ function gePoang(xp) {
   S.livXp += xp;
   const r = laggTillXp(S, xp); S.level = r.level; S.xp = r.xp;
   if (r.levelUpp) toast(`Level ${S.level}! Livskraftens radie: ${radie(S.level)} m`);
+}
+
+// ---------- Pass: rundor, mellanrum och oaser ----------
+// Ett pass är en importerad promenad eller en sammanhängande stund med simulatorn.
+// När passet är slut köas dess insida och mellanrum, och nya oaser bildas.
+function avslutaPass(rutt) {
+  if (!rutt || !rutt.size) return { runda: 0, gap: 0, oaser: 0 };
+  const ko = koaPass(N, S.forrad, rutt);
+  const nya = nyaOaser(N, S.oaser, rutt);
+  if (nya.length) { S.oaser = [...S.oaser, ...nya]; uppd(tillampaOaser(varld, S.oaser)); }
+  return { ...ko, oaser: nya.length };
+}
+let simPass = null, simStillaSedan = 0;
+function avslutaSimPass() {
+  if (!simPass) return;
+  const r = avslutaPass(simPass); simPass = null;
+  if (r.oaser) toast('En oas har bildats!');
 }
 
 // ---------- Simulerad förflyttning ----------
@@ -103,12 +125,16 @@ function forflytta(dx, dy, aktuellKmh, simMin) {
         break;
       }
       S.spelare.x = nx; S.spelare.y = ny;
-      if (fs.livskraft) uppd(passera(N, varld, nx, ny, S.level, { flyttatM: d / steg, minuter: simMin / steg, dag }));
+      if (fs.livskraft) {
+        if (!simPass) simPass = new Set();
+        uppd(passera(N, varld, nx, ny, S.level, { flyttatM: d / steg, minuter: simMin / steg, dag, insamling: simPass }));
+      }
     }
   } else if (fs.livskraft && simMin > 0) {
     uppd(passera(N, varld, S.spelare.x, S.spelare.y, S.level, { flyttatM: 0, minuter: simMin, dag }));
   }
   gePoang(xpForAvsnitt({ kmh: aktuellKmh, minuter: simMin, km: d / 1000, A: fs.A, skarmAv, level: S.level }));
+  if (d > 0 && fs.livskraft) tjana(S.forrad, d / 1000, fs.A);
   S.stat.totalM += d;
   if (fs.A > 0 && d > 0) { S.stat.fysiskM += d; S.stat.fysiskMin += simMin; }
 }
@@ -129,12 +155,14 @@ function ram(nu) {
       dx = (ux * c - uy * s) * meter; dy = (ux * s + uy * c) * meter;
     }
     forflytta(dx, dy, kmh, simMin);
+    if (kmh > 0) simStillaSedan = nu;
+    else if (simPass && nu - simStillaSedan > 10000) avslutaSimPass();
   }
   if (nu - tickTid > 1000) { tickTid = nu; tick(); }
   if (boostEffekt) { boostEffekt.alfa -= dt * 1.2; if (boostEffekt.alfa <= 0) boostEffekt = null; }
   if (kam.folj) { kam.x = S.spelare.x; kam.y = S.spelare.y; }
   ritare.rita(kam, S.spelare, { visaRadie: S.visaRadie, radieM: radie(S.level), karaktar: S.karaktar, boostLage, boostEffekt,
-    rutt: uppspelning ? uppspelning.rutt : null });
+    rutt: uppspelning ? uppspelning.rutt : null, oaser: S.oaser });
   if (nu - hudTid > 200) { hudTid = nu; uppdateraHud(); }
   if (nu - sparTid > 10000 && !uppspelning) { sparTid = nu; spara(); }
   requestAnimationFrame(ram);
@@ -149,7 +177,8 @@ function uppdateraHud() {
   $('#xptext').textContent = `${Math.floor(S.xp)} / ${krav} XP`;
   $('#xpbar').style.width = `${Math.min(100, S.xp / krav * 100)}%`;
   if (performance.now() - ytaTid > 1000) { ytaTid = performance.now(); ytaCache = gronYtaM2(N); }
-  $('#yta').textContent = `Grönt: ${formatYta(ytaCache)}`;
+  const forradKvar = S.forrad.forrad >= FPH.rutaM2 ? ` · Förråd: ${formatYta(S.forrad.forrad)}` : '';
+  $('#yta').textContent = `Grönt: ${formatYta(ytaCache)}${forradKvar}`;
   $('#fartchip').textContent = uppspelning ? 'Spelar upp promenad' : `${tal(kmh)} km/h · ${FARDSATT[S.fardsatt].namn}`;
   const Nb = nivaBonus(S.level), Sb = skarmAv && FARDSATT[S.fardsatt].A > 0 ? 0.25 : 0;
   $('#bonuschip').textContent = `Bonus +${tal((Nb + Sb) * 100, 1)} %${Sb ? ' (skärm av)' : ''}`;
@@ -269,7 +298,7 @@ $('#bFart').onclick = () => {
 };
 $('#bSkarm').onclick = () => { skarmAv = true; $('#skarm').classList.add('pa'); };
 $('#skarm').onclick = () => { skarmAv = false; $('#skarm').classList.remove('pa'); };
-$('#bDygn').onclick = () => { S.dagOffsetMs += DYGN; tick(); spara(); toast('Ett dygn har gått i öknen'); };
+$('#bDygn').onclick = () => { avslutaSimPass(); S.dagOffsetMs += DYGN; tick(); spara(); toast('Ett dygn har gått i öknen'); };
 $('#bSimFall').onclick = () => {
   const sim = $('#sim'), stangd = sim.classList.toggle('stangd');
   $('#bSimFall').textContent = stangd ? 'Visa' : 'Dölj'; $('#bSimFall').setAttribute('aria-expanded', !stangd);
@@ -315,7 +344,9 @@ function importera(text) {
   stangPanel(); boostLage = false; joy.x = joy.y = 0; flyttaKnopp(0, 0);
   S.spelare = { x: pts[0].x, y: pts[0].y }; kam.folj = true;
   uppspelning = { segs, k: 0, start: performance.now(), fs: importFardsatt, rutt: [{ x: pts[0].x, y: pts[0].y }],
-    fore: { level: S.level, yta: gronYtaM2(N), st: raknaStadier(N) }, xp: 0, km: 0, rorelseMin: 0, pausMin: 0, utanfor };
+    fore: { level: S.level, yta: gronYtaM2(N), st: raknaStadier(N) }, xp: 0, km: 0, rorelseMin: 0, pausMin: 0, utanfor,
+    ruttRutor: new Set() };
+  avslutaSimPass();
 }
 
 // Spelar upp alla segment på ca 6 s; varje segment påverkar naturen och ger XP som en riktig promenad.
@@ -332,7 +363,7 @@ function spelaUpp(nu) {
         const steg = Math.max(1, Math.ceil(g.km * 1000 / 5));
         for (let s = 1; s <= steg; s++) {
           uppd(passera(N, varld, g.x0 + g.dx * s / steg, g.y0 + g.dy * s / steg, S.level,
-            { flyttatM: g.km * 1000 / steg, minuter: g.minuter / steg, dag }));
+            { flyttatM: g.km * 1000 / steg, minuter: g.minuter / steg, dag, insamling: u.ruttRutor }));
         }
       }
       const xp = xpForAvsnitt({ kmh: g.kmh, minuter: g.minuter, km: g.km, A: fs.A, skarmAv: true, level: S.level });
@@ -344,7 +375,12 @@ function spelaUpp(nu) {
     S.spelare = { x: g.x0 + g.dx, y: g.y0 + g.dy };
     u.rutt.push({ ...S.spelare });
   }
-  if (u.k >= u.segs.length) { uppspelning = null; spara(); visaSammanfattning(u); }
+  if (u.k >= u.segs.length) {
+    uppspelning = null;
+    u.forrad = fs.livskraft ? tjana(S.forrad, u.km, fs.A) : 0;
+    u.pass = avslutaPass(u.ruttRutor);
+    spara(); visaSammanfattning(u);
+  }
 }
 
 function visaSammanfattning(u) {
@@ -355,10 +391,14 @@ function visaSammanfattning(u) {
     ['Ny grön yta', formatYta(Math.max(0, yta - u.fore.yta))], ['Grönt totalt', formatYta(yta)],
     ...STADIER.slice(1).map((namn, k) => { const d = st[k + 1] - u.fore.st[k + 1]; return [namn, `${st[k + 1]} rutor (${d < 0 ? '−' : '+'}${Math.abs(d)})`]; }),
   ];
+  rader.push(['Förråd intjänat', formatYta(u.forrad)]);
+  if (u.pass.runda) rader.push(['Rundan', `${formatYta(u.pass.runda)} väntar`]);
+  if (u.pass.gap) rader.push(['Mellanrum', `${formatYta(u.pass.gap)} väntar`]);
+  if (u.pass.oaser) rader.push(['Ny oas!', u.pass.oaser > 1 ? `${u.pass.oaser} st` : 'Marken runt den blir fuktigare']);
   if (u.utanfor) rader.push(['Punkter utanför öknen', `${u.utanfor}`]);
   oppnaPanel('sammanfattning', 'Promenaden är hemma', `
     <table>${rader.map(([a, b]) => `<tr><td>${esc(a)}</td><td class="n">${esc(b)}</td></tr>`).join('')}</table>
-    <p class="liten">Naturen fortsätter växa en tid där du gick, men den avtar dag för dag. Gå samma väg andra dagar så blir gräset buskar och till sist träd.</p>`);
+    <p class="liten">Förrådet sprids ut under de närmaste dygnen: först inne i dina rundor, sedan i smala mellanrum mellan spår och sist längs fuktig mark. Gå samma väg andra dagar så blir gräset buskar och till sist träd.</p>`);
 }
 
 // ---------- Paneler ----------
@@ -386,6 +426,9 @@ function visaStatistik() {
     ['Livstids-XP', tal(S.livXp, 1)], ['Level', S.level], ['Nivåbonus', `${tal(nivaBonus(S.level) * 100, 1)} %`],
     ['Grönlagd yta', formatYta(gronYtaM2(N))],
     ...STADIER.slice(1).map((namn, k) => [namn, `${st[k + 1]} rutor`]),
+    ['Förråd kvar att sprida', formatYta(S.forrad.forrad)],
+    ['Spritt i rundor', formatYta(S.forrad.spenderat.runda)], ['Spritt i mellanrum', formatYta(S.forrad.spenderat.gap)],
+    ['Spritt längs fukt', formatYta(S.forrad.spenderat.fukt)], ['Oaser', S.oaser.length],
     ['Importerade promenader', S.importerade.length], ['Hemma satt', S.hemma ? 'Ja' : 'Nej, sätts av första importen'],
     ['Livskraftens radie', `${radie(S.level)} m`],
   ];
@@ -427,12 +470,12 @@ function visaInstallningar() {
   el.querySelector('#iRadie').onclick = e => { S.visaRadie = !S.visaRadie; e.target.setAttribute('aria-pressed', S.visaRadie); };
   el.querySelector('#iKopiera').onclick = () => kopiera(el.querySelector('#iExport'));
   el.querySelector('#iImportera').onclick = () => {
-    try { laddaFran(el.querySelector('#iImport').value.trim()); ritare.uppdateraAlla(); uppdateraKontroller(); tick(); spara(); stangPanel(); toast('Import klar'); }
+    try { laddaFran(el.querySelector('#iImport').value.trim()); simPass = null; aterstallFukt(); ritare.uppdateraAlla(); uppdateraKontroller(); tick(); spara(); stangPanel(); toast('Import klar'); }
     catch { dialog('Texten kunde inte läsas som en export från prototypen.'); }
   };
   el.querySelector('#iNoll').onclick = async () => {
     if (await dialog('Nollställa level, XP, hemmet och hela den gröna öknen? Det går inte att ångra om du inte har en export.', ['Avbryt', 'Nollställ']) !== 'Nollställ') return;
-    S = nytt(); nollstallNatur(); ritare.uppdateraAlla(); uppdateraKontroller(); spara(); kam.folj = true; visaKaraktar(true);
+    S = nytt(); nollstallNatur(); simPass = null; aterstallFukt(); ritare.uppdateraAlla(); uppdateraKontroller(); spara(); kam.folj = true; visaKaraktar(true);
   };
 }
 
@@ -456,6 +499,9 @@ function visaRegler() {
       <tr><td>Livskraftens radie</td><td class="n">${NPH.radieBas} m + ${NPH.radiePerLevel} m/level, max ${NPH.radieMax} m</td></tr>
       <tr><td>Boost</td><td class="n">${NPH.boostRackvidd} m räckvidd, ${NPH.boostRadie} m radie, ${NPH.boostLaddningS} s laddning</td></tr>
       <tr><td>Ikapp-växt när appen varit stängd</td><td class="n">högst ${MAX_IKAPP_DYGN} dygn</td></tr>
+      <tr><td>Förråd</td><td class="n">${formatYta(FPH.forradPerKm)} per km × A, hälften sprids per dygn</td></tr>
+      <tr><td>Förrådet sprids</td><td class="n">1) rundornas insida 2) mellanrum ≤ ${FPH.gapMaxRutor} rutor 3) fuktigast mark, bara gräs</td></tr>
+      <tr><td>Oas</td><td class="n">${FPH.oasBesok} besöksdagar, minst ${FPH.oasAvstandM} m isär, +${FPH.oasFukt} fukt inom ${FPH.oasRadieM} m</td></tr>
       <tr><td>Rutstorlek</td><td class="n">${RUTA} × ${RUTA} m, ${STORLEK} × ${STORLEK} rutor</td></tr>
     </table>
     <h3>Marktyper i öknen</h3><p class="liten">${MARK_NAMN.join(', ')}. Fåror och saltsänkor är fuktigare och grönskar lättare.</p>`);

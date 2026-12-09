@@ -93,12 +93,14 @@ function besok(N, i, k, dag) {
   if (N.puls[i] > 0) N.aktiva.add(i);
 }
 
-export function passera(N, varld, x, y, level, { flyttatM = 0, minuter = 0, dag = 0 } = {}) {
+// insamling: valfri Set som får alla rutor som räknas som besök (passets rutt för rundor och oaser).
+export function passera(N, varld, x, y, level, { flyttatM = 0, minuter = 0, dag = 0, insamling = null } = {}) {
   const r = radie(level), andrade = [];
   inomRadie(x, y, r, (i, k) => {
     if (flyttatM > 0) {
       N.vaxt[i] += k * NPH.rorelseFaktor * flyttatM / r;
       besok(N, i, k, dag);
+      if (insamling) insamling.add(i);
     } else if (minuter > 0 && N.vaxt[i] < NPH.stillaTak) {
       N.vaxt[i] = Math.min(NPH.stillaTak, N.vaxt[i] + NPH.stillaPerMin * minuter * k);
     }

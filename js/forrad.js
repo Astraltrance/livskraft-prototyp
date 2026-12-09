@@ -173,9 +173,10 @@ export function mellanrum(N, rutt) {
 
 // Köar passets insida och mellanrum för förrådet. Returnerar köad yta (m²) per kategori.
 export function koaPass(N, F, rutt) {
-  const inne = insida(rutt).filter(i => N.stadium[i] === 0);
-  const iInne = new Set(inne);
-  const gap = mellanrum(N, rutt).filter(i => !iInne.has(i));
+  const koad = new Set(F.malRunda); for (const i of F.malGap) koad.add(i);   // redan köat köas inte igen
+  const inne = insida(rutt).filter(i => N.stadium[i] === 0 && !koad.has(i));
+  for (const i of inne) koad.add(i);
+  const gap = mellanrum(N, rutt).filter(i => !koad.has(i));
   for (const i of inne) F.malRunda.push(i);   // inte push(...lista): stora rundor spränger stacken
   for (const i of gap) F.malGap.push(i);
   for (const ko of [F.malRunda, F.malGap]) if (ko.length > FPH.malMax) ko.splice(0, ko.length - FPH.malMax);

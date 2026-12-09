@@ -161,6 +161,11 @@ export function skapaRitare(canvas, varld, N) {
     ctx.imageSmoothingEnabled = kam.zoom < 1.2;
     ctx.drawImage(off, 0, 0, STORLEK * RUTA, STORLEK * RUTA);
     if (kam.zoom >= 1.2) dekor(kam, w, h);
+    if (opt.oaser) for (const o of opt.oaser) {   // damm: bara ritad ovanpå, ändrar ingen mark
+      ctx.fillStyle = 'rgba(70,140,200,.9)'; ctx.strokeStyle = 'rgba(40,90,60,.8)'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(o.x, o.y, 15, 11, 0.3, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(220,240,255,.55)'; ctx.beginPath(); ctx.ellipse(o.x - 4, o.y - 3, 6, 2.5, 0.3, 0, 7); ctx.fill();
+    }
     if (opt.rutt && opt.rutt.length > 1) {
       ctx.strokeStyle = 'rgba(40,90,200,.75)'; ctx.lineWidth = 2.5 / kam.zoom; ctx.lineJoin = 'round';
       ctx.beginPath(); ctx.moveTo(opt.rutt[0].x, opt.rutt[0].y);

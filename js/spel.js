@@ -5,7 +5,7 @@ import { NPH, STADIER, radie, skapaNatur, passera, vaxa, sprid, boost, gronYtaM2
 import { lasGpx, promenadId, tillVarld, segment, lokalDag } from './gpx.js';
 import { kodaNatur, avkodaNatur, kodaLista, avkodaLista } from './sparning.js';
 import { FPH, skapaForrad, tjana, spendera, koaPass } from './forrad.js';
-import { OPH, LIV, nyOas, hojNivaer, tillampaOaser } from './oaser.js';
+import { OPH, LIV, nyOas, hojNivaer, tillampaOaser, spridOaser } from './oaser.js';
 import { skapaKamera, skapaRitare, ritaFigur, KARAKTARER } from './rendering.js';
 import { oppnaPanel, stangPanel, panelId, dialog, toast, esc } from './paneler.js';
 
@@ -20,7 +20,7 @@ const varld = skapaVarld(42);
 const N = skapaNatur();
 const nytt = () => ({ level: 1, xp: 0, livXp: 0, stat: { totalM: 0, fysiskM: 0, fysiskMin: 0 }, fardsatt: 'gang', hastighet: 5,
   tidsfaktor: 1, karaktar: null, spelare: { ...varld.start }, boostKlarVid: 0, visaRadie: true, sparadVid: Date.now(),
-  hemma: null, dagOffsetMs: 0, importerade: [], senastTickMs: Date.now(), forrad: skapaForrad(), oaser: [] });
+  hemma: null, dagOffsetMs: 0, importerade: [], senastTickMs: Date.now(), forrad: skapaForrad(), oaser: [], oasSpritt: 0 });
 let S = nytt();
 let kmh = 0, skarmAv = false, farthallare = false, boostLage = false, boostEffekt = null, uppspelning = null;
 const joy = { x: 0, y: 0 };
@@ -84,6 +84,8 @@ function tick() {
     const dagsSlut = (Math.floor(fran / DYGN) + 1) * DYGN, till = Math.min(nu, dagsSlut);
     uppd(vaxa(N, varld, (till - fran) / DYGN));
     uppd(spendera(N, varld, S.forrad, (till - fran) / DYGN));
+    const oas = spridOaser(N, varld, S.oaser, (till - fran) / DYGN);
+    S.oasSpritt += oas.length * FPH.rutaM2; uppd(oas);
     if (till === dagsSlut) uppd(sprid(N, varld, dagsSlut / DYGN));
     fran = till;
   }
@@ -98,23 +100,24 @@ function gePoang(xp) {
 }
 
 // ---------- Pass: rundor, mellanrum och oaser ----------
-// Ett pass är en importerad promenad eller en sammanhängande stund med simulatorn.
-// När passet är slut köas dess insida och mellanrum, och nya oaser bildas.
-function avslutaPass(rutt) {
-  if (!rutt || !rutt.size) return { runda: 0, gap: 0, oaser: 0 };
-  const ko = koaPass(N, S.forrad, rutt);
-  const pass = new Map([...rutt].map(i => [i, spelDag()]));   // tillfälligt: dagar per ruta kommer i Task 3
-  const nivaer = hojNivaer(S.oaser, pass);
+// Ett pass är en importerad promenad eller en sammanhängande stund med simulatorn: en Map ruta → dag.
+// När passet är slut köas dess insida och mellanrum, oaser nära rutten växer och högst en ny oas föds.
+function avslutaPass(pass) {
+  if (!pass || !pass.size) return { runda: 0, gap: 0, nyOas: false, nivaer: [] };
+  const ko = koaPass(N, S.forrad, new Set(pass.keys()));
+  const nivaer = hojNivaer(S.oaser, pass);   // före födseln: en nyfödd oas växer inte samma pass
   const ny = nyOas(N, S.oaser, pass);
   if (ny) S.oaser = [...S.oaser, ny];
-  uppd(tillampaOaser(varld, S.oaser));
-  return { ...ko, oaser: ny ? 1 : 0, nivaer };
+  if (ny || nivaer.length) uppd(tillampaOaser(varld, S.oaser));
+  return { ...ko, nyOas: !!ny, nivaer };
 }
+const livText = niva => `Oasen nådde nivå ${niva}: ${LIV[niva - 1].toLowerCase()}!`;
 let simPass = null, simStillaSedan = 0;
 function avslutaSimPass() {
   if (!simPass) return;
   const r = avslutaPass(simPass); simPass = null;
-  if (r.oaser) toast('En oas har bildats!');
+  if (r.nyOas) toast('En oas har bildats!');
+  else if (r.nivaer.length) toast(livText(r.nivaer[r.nivaer.length - 1].niva));
 }
 
 // ---------- Simulerad förflyttning ----------
@@ -131,7 +134,7 @@ function forflytta(dx, dy, aktuellKmh, simMin) {
       }
       S.spelare.x = nx; S.spelare.y = ny;
       if (fs.livskraft) {
-        if (!simPass) simPass = new Set();
+        if (!simPass) simPass = new Map();
         uppd(passera(N, varld, nx, ny, S.level, { flyttatM: d / steg, minuter: simMin / steg, dag, insamling: simPass }));
       }
     }
@@ -167,7 +170,7 @@ function ram(nu) {
   if (boostEffekt) { boostEffekt.alfa -= dt * 1.2; if (boostEffekt.alfa <= 0) boostEffekt = null; }
   if (kam.folj) { kam.x = S.spelare.x; kam.y = S.spelare.y; }
   ritare.rita(kam, S.spelare, { visaRadie: S.visaRadie, radieM: radie(S.level), karaktar: S.karaktar, boostLage, boostEffekt,
-    rutt: uppspelning ? uppspelning.rutt : null, oaser: S.oaser });
+    rutt: uppspelning ? uppspelning.rutt : null, oaser: S.oaser, tid: nu });
   if (nu - hudTid > 200) { hudTid = nu; uppdateraHud(); }
   if (nu - sparTid > 10000 && !uppspelning) { sparTid = nu; spara(); }
   requestAnimationFrame(ram);
@@ -350,7 +353,7 @@ function importera(text) {
   S.spelare = { x: pts[0].x, y: pts[0].y }; kam.folj = true;
   uppspelning = { segs, k: 0, start: performance.now(), fs: importFardsatt, rutt: [{ x: pts[0].x, y: pts[0].y }],
     fore: { level: S.level, yta: gronYtaM2(N), st: raknaStadier(N) }, xp: 0, km: 0, rorelseMin: 0, pausMin: 0, utanfor,
-    ruttRutor: new Set() };
+    ruttRutor: new Map() };
   avslutaSimPass();
 }
 
@@ -399,7 +402,8 @@ function visaSammanfattning(u) {
   rader.push(['Förråd intjänat', formatYta(u.forrad)]);
   if (u.pass.runda) rader.push(['Rundan', `${formatYta(u.pass.runda)} väntar`]);
   if (u.pass.gap) rader.push(['Mellanrum', `${formatYta(u.pass.gap)} väntar`]);
-  if (u.pass.oaser) rader.push(['Ny oas!', u.pass.oaser > 1 ? `${u.pass.oaser} st` : 'Marken runt den blir fuktigare']);
+  if (u.pass.nyOas) rader.push(['Ny oas!', 'Marken runt den blir fuktigare']);
+  for (const { niva } of u.pass.nivaer) rader.push([`Oasen nådde nivå ${niva}`, `${LIV[niva - 1].toLowerCase()}!`]);
   if (u.utanfor) rader.push(['Punkter utanför öknen', `${u.utanfor}`]);
   oppnaPanel('sammanfattning', 'Promenaden är hemma', `
     <table>${rader.map(([a, b]) => `<tr><td>${esc(a)}</td><td class="n">${esc(b)}</td></tr>`).join('')}</table>
@@ -433,7 +437,8 @@ function visaStatistik() {
     ...STADIER.slice(1).map((namn, k) => [namn, `${st[k + 1]} rutor`]),
     ['Förråd kvar att sprida', formatYta(S.forrad.forrad)],
     ['Spritt i rundor', formatYta(S.forrad.spenderat.runda)], ['Spritt i mellanrum', formatYta(S.forrad.spenderat.gap)],
-    ['Spritt längs fukt', formatYta(S.forrad.spenderat.fukt)], ['Oaser', S.oaser.length],
+    ['Spritt längs fukt', formatYta(S.forrad.spenderat.fukt)], ['Spritt av oaser', formatYta(S.oasSpritt)],
+    ['Oaser', S.oaser.length], ...S.oaser.map((o, k) => [`Oas ${k + 1}`, `nivå ${o.niva} (${LIV[o.niva - 1].toLowerCase()})`]),
     ['Importerade promenader', S.importerade.length], ['Hemma satt', S.hemma ? 'Ja' : 'Nej, sätts av första importen'],
     ['Livskraftens radie', `${radie(S.level)} m`],
   ];
@@ -506,7 +511,9 @@ function visaRegler() {
       <tr><td>Ikapp-växt när appen varit stängd</td><td class="n">högst ${MAX_IKAPP_DYGN} dygn</td></tr>
       <tr><td>Förråd</td><td class="n">${formatYta(FPH.forradPerKm)} per km × A, hälften sprids per dygn</td></tr>
       <tr><td>Förrådet sprids</td><td class="n">1) rundornas insida 2) mellanrum ≤ ${FPH.gapMaxRutor} rutor 3) fuktigast mark, bara gräs</td></tr>
-      <tr><td>Oas</td><td class="n">${OPH.besok} besöksdagar, högst en per km², minst ${OPH.avstandM} m isär</td></tr>
+      <tr><td>Oas föds</td><td class="n">plats med ${OPH.besok} besöksdagar, högst en per km², minst ${OPH.avstandM} m isär, högst en per promenad</td></tr>
+      <tr><td>Oasen växer</td><td class="n">+1 nivå per ny dag du går inom ${OPH.naraM} m, nivå 1–${OPH.maxNiva}: ${LIV.join(', ').toLowerCase()}</td></tr>
+      <tr><td>Oasens grönska</td><td class="n">${OPH.klickM2.map(formatYta).join(' / ')} per nivå, sprids under ett dygn, fukt inom ${OPH.radieM[0]}–${OPH.radieM[4]} m</td></tr>
       <tr><td>Rutstorlek</td><td class="n">${RUTA} × ${RUTA} m, ${STORLEK} × ${STORLEK} rutor</td></tr>
     </table>
     <h3>Marktyper i öknen</h3><p class="liten">${MARK_NAMN.join(', ')}. Fåror och saltsänkor är fuktigare och grönskar lättare.</p>`);

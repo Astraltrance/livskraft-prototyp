@@ -80,6 +80,22 @@ export function tillampaOaser(varld, oaser) {
   return andrade;
 }
 
+// De `antal` icke-gröna rutor som ligger närmast oasen räknat genom grönskan (4-grannar, BFS).
+function narmastLediga(N, o, antal) {
+  const start = Math.floor(o.y / RUTA) * STORLEK + Math.floor(o.x / RUTA), sett = new Uint8Array(N.stadium.length);
+  const ko = [start], ut = [];
+  sett[start] = 1;
+  for (let k = 0; k < ko.length && ut.length < antal; k++) {
+    const i = ko[k];
+    if (N.stadium[i] === 0) { ut.push(i); continue; }   // ledig: ta den, gå inte vidare genom den
+    const x = i % STORLEK;
+    for (const j of [x > 0 ? i - 1 : -1, x < STORLEK - 1 ? i + 1 : -1, i - STORLEK, i + STORLEK]) {
+      if (j >= 0 && j < N.stadium.length && !sett[j]) { sett[j] = 1; ko.push(j); }
+    }
+  }
+  return ut;
+}
+
 // Sprider oasernas ransoner som gräs: varje oas schemalägger takt × dygn (högst det som återstår)
 // och sår hela rutor slumpvis runt sig – tätast nära (avstånd R·u²) och helst på fuktig mark.
 // Hittas ingen ledig ruta ligger ransonen kvar till nästa anrop. Returnerar sådda index.
@@ -91,17 +107,18 @@ export function spridOaser(N, varld, oaser, dygn, slump = Math.random) {
     if (o.ranson - o.att < 1) o.att = o.ranson;   // som förrådet: under 1 m² kvar räknas som allt
     let antal = Math.floor(o.att / 100 + 1e-9);
     const R = oasRadie(o);
-    for (let forsok = 50 * antal; antal > 0 && forsok > 0; forsok--) {
+    const betala = i => { satta.push(i); antal--; o.ranson = Math.max(0, o.ranson - 100); o.att = Math.max(0, o.att - 100); };
+    for (let forsok = 20 * antal; antal > 0 && forsok > 0; forsok--) {
       const r = R * slump() ** 2, v = slump() * 2 * Math.PI;
       const x = o.x + r * Math.cos(v), y = o.y + r * Math.sin(v);
       if (x < 0 || y < 0 || x >= STORLEK * RUTA || y >= STORLEK * RUTA) continue;
       const i = Math.floor(y / RUTA) * STORLEK + Math.floor(x / RUTA), [mx, my] = mitt(i);
       if (Math.hypot(mx - o.x, my - o.y) >= R) continue;   // rutans mitt inom zonen, som fukten
       if (N.stadium[i] > 0 || slump() > 0.15 + 0.85 * varld.fukt[i] / 255) continue;
-      if (!saRuta(N, i)) continue;
-      satta.push(i); antal--;
-      o.ranson = Math.max(0, o.ranson - 100); o.att = Math.max(0, o.att - 100);
+      if (saRuta(N, i)) betala(i);
     }
+    // Zonen full (eller otur): oasen växer utåt till närmaste lediga mark, bredden först från mitten.
+    if (antal > 0) for (const i of narmastLediga(N, o, antal)) if (saRuta(N, i)) betala(i);
   }
   return satta;
 }

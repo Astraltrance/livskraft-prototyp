@@ -64,6 +64,56 @@ export function ritaFigur(ctx, id, skala = 1, glod = true) {
   ctx.restore();
 }
 
+// ---------- Oaser: damm som växer till sjö, och liv per nivå ----------
+const DAMM_M = [15, 20, 26, 34, 45];
+function ritaOas(c, o, zoom, tid) {
+  const n = o.niva, r = DAMM_M[n - 1], s = (o.x * 7 + o.y * 13) % 1000;   // s: fast fas per oas
+  if (zoom < 1.2) {   // utzoomat: symbol med nivån
+    const p = 1 / zoom, rr = Math.max(r, 9 * p);
+    c.fillStyle = 'rgba(70,140,200,.95)'; c.strokeStyle = '#fff'; c.lineWidth = 2 * p;
+    c.beginPath(); c.arc(o.x, o.y, rr, 0, 7); c.fill(); c.stroke();
+    c.fillStyle = '#fff'; c.font = `bold ${11 * p}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(String(n), o.x, o.y + 0.5 * p);
+    return;
+  }
+  if (n >= 2) {   // vass runt kanten
+    c.strokeStyle = 'rgba(70,110,40,.9)'; c.lineWidth = 1.2;
+    const antal = 14 + 4 * n;
+    for (let k = 0; k < antal; k++) {
+      const v = (k / antal) * 6.283 + s, x = o.x + Math.cos(v) * r * 1.05, y = o.y + Math.sin(v) * r * 0.75;
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + Math.sin(tid / 900 + k) * 1.2, y - 5 - (k % 3)); c.stroke();
+    }
+  }
+  c.fillStyle = 'rgba(70,140,200,.92)'; c.strokeStyle = 'rgba(40,90,60,.8)'; c.lineWidth = 2;
+  c.beginPath(); c.ellipse(o.x, o.y, r, r * 0.72, 0.3, 0, 7); c.fill(); c.stroke();
+  c.fillStyle = 'rgba(220,240,255,.55)'; c.beginPath(); c.ellipse(o.x - r * 0.3, o.y - r * 0.2, r * 0.4, r * 0.15, 0.3, 0, 7); c.fill();
+  if (n >= 3) {   // blommor och fjärilar
+    const farger = ['#e8a33d', '#d9668f', '#f2e15c', '#ffffff'];
+    for (let k = 0; k < 12; k++) {
+      const v = k * 2.4 + s, d = r * (1.25 + (k % 4) * 0.18);
+      c.fillStyle = farger[k % 4]; c.beginPath(); c.arc(o.x + Math.cos(v) * d, o.y + Math.sin(v) * d * 0.8, 1.6, 0, 7); c.fill();
+    }
+    for (let k = 0; k < 2; k++) {
+      const t = tid / 1000 + k * 3 + s, x = o.x + Math.cos(t * 0.7) * r * 1.4, y = o.y + Math.sin(t * 1.1) * r * 1.1;
+      const vinge = 2.2 * Math.abs(Math.sin(t * 9));
+      c.fillStyle = k ? '#f0c419' : '#e86fa5';
+      c.beginPath(); c.ellipse(x - vinge / 2, y, vinge, 1.6, 0, 0, 7); c.ellipse(x + vinge / 2, y, vinge, 1.6, 0, 0, 7); c.fill();
+    }
+  }
+  if (n >= 4) {   // rådjur som betar och går långsamt fram och tillbaka
+    const t = tid / 6000 + s, x = o.x + r * 1.5 + Math.sin(t) * r * 0.6, y = o.y + r * 0.6;
+    c.save(); c.translate(x, y); if (Math.cos(t) < 0) c.scale(-1, 1);
+    c.font = '14px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('🦌', 0, 0); c.restore();
+  }
+  if (n >= 2) {   // fåglar som cirklar
+    c.strokeStyle = 'rgba(40,40,40,.85)'; c.lineWidth = 1.3;
+    for (let k = 0; k < 3; k++) {
+      const v = tid / 2500 + k * 2.1 + s, x = o.x + Math.cos(v) * r * 1.8, y = o.y + Math.sin(v) * r * 1.3 - 10, f = 2 * Math.sin(tid / 150 + k);
+      c.beginPath(); c.moveTo(x - 4, y - f); c.lineTo(x, y); c.lineTo(x + 4, y - f); c.stroke();
+    }
+  }
+}
+
 export function skapaKamera() { return { x: MITT, y: MITT, zoom: 1.6, vinkel: 0, folj: true }; }
 
 export function skapaRitare(canvas, varld, N) {
@@ -161,11 +211,7 @@ export function skapaRitare(canvas, varld, N) {
     ctx.imageSmoothingEnabled = kam.zoom < 1.2;
     ctx.drawImage(off, 0, 0, STORLEK * RUTA, STORLEK * RUTA);
     if (kam.zoom >= 1.2) dekor(kam, w, h);
-    if (opt.oaser) for (const o of opt.oaser) {   // damm: bara ritad ovanpå, ändrar ingen mark
-      ctx.fillStyle = 'rgba(70,140,200,.9)'; ctx.strokeStyle = 'rgba(40,90,60,.8)'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(o.x, o.y, 15, 11, 0.3, 0, 7); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = 'rgba(220,240,255,.55)'; ctx.beginPath(); ctx.ellipse(o.x - 4, o.y - 3, 6, 2.5, 0.3, 0, 7); ctx.fill();
-    }
+    if (opt.oaser) for (const o of opt.oaser) ritaOas(ctx, o, kam.zoom, opt.tid || 0);   // bara ritad ovanpå, ändrar ingen mark
     if (opt.rutt && opt.rutt.length > 1) {
       ctx.strokeStyle = 'rgba(40,90,200,.75)'; ctx.lineWidth = 2.5 / kam.zoom; ctx.lineJoin = 'round';
       ctx.beginPath(); ctx.moveTo(opt.rutt[0].x, opt.rutt[0].y);

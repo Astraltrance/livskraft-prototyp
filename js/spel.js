@@ -4,7 +4,8 @@ import { skapaVarld, STORLEK, RUTA, MITT, MARK_NAMN } from './varld.js';
 import { NPH, STADIER, radie, skapaNatur, passera, vaxa, sprid, boost, gronYtaM2, raknaStadier } from './natur.js';
 import { lasGpx, promenadId, tillVarld, segment, lokalDag } from './gpx.js';
 import { kodaNatur, avkodaNatur, kodaLista, avkodaLista } from './sparning.js';
-import { FPH, skapaForrad, tjana, spendera, koaPass, nyaOaser, tillampaOaser } from './forrad.js';
+import { FPH, skapaForrad, tjana, spendera, koaPass } from './forrad.js';
+import { OPH, LIV, nyOas, hojNivaer, tillampaOaser } from './oaser.js';
 import { skapaKamera, skapaRitare, ritaFigur, KARAKTARER } from './rendering.js';
 import { oppnaPanel, stangPanel, panelId, dialog, toast, esc } from './paneler.js';
 
@@ -102,9 +103,12 @@ function gePoang(xp) {
 function avslutaPass(rutt) {
   if (!rutt || !rutt.size) return { runda: 0, gap: 0, oaser: 0 };
   const ko = koaPass(N, S.forrad, rutt);
-  const nya = nyaOaser(N, S.oaser, rutt);
-  if (nya.length) { S.oaser = [...S.oaser, ...nya]; uppd(tillampaOaser(varld, S.oaser)); }
-  return { ...ko, oaser: nya.length };
+  const pass = new Map([...rutt].map(i => [i, spelDag()]));   // tillfälligt: dagar per ruta kommer i Task 3
+  const nivaer = hojNivaer(S.oaser, pass);
+  const ny = nyOas(N, S.oaser, pass);
+  if (ny) S.oaser = [...S.oaser, ny];
+  uppd(tillampaOaser(varld, S.oaser));
+  return { ...ko, oaser: ny ? 1 : 0, nivaer };
 }
 let simPass = null, simStillaSedan = 0;
 function avslutaSimPass() {
@@ -502,7 +506,7 @@ function visaRegler() {
       <tr><td>Ikapp-växt när appen varit stängd</td><td class="n">högst ${MAX_IKAPP_DYGN} dygn</td></tr>
       <tr><td>Förråd</td><td class="n">${formatYta(FPH.forradPerKm)} per km × A, hälften sprids per dygn</td></tr>
       <tr><td>Förrådet sprids</td><td class="n">1) rundornas insida 2) mellanrum ≤ ${FPH.gapMaxRutor} rutor 3) fuktigast mark, bara gräs</td></tr>
-      <tr><td>Oas</td><td class="n">${FPH.oasBesok} besöksdagar, minst ${FPH.oasAvstandM} m isär, +${FPH.oasFukt} fukt inom ${FPH.oasRadieM} m</td></tr>
+      <tr><td>Oas</td><td class="n">${OPH.besok} besöksdagar, högst en per km², minst ${OPH.avstandM} m isär</td></tr>
       <tr><td>Rutstorlek</td><td class="n">${RUTA} × ${RUTA} m, ${STORLEK} × ${STORLEK} rutor</td></tr>
     </table>
     <h3>Marktyper i öknen</h3><p class="liten">${MARK_NAMN.join(', ')}. Fåror och saltsänkor är fuktigare och grönskar lättare.</p>`);

@@ -2,11 +2,10 @@
 // först i rundornas insida, sedan i mellanrum mellan spår, sist längs fuktig mark.
 // Bara förrådet skapar ny yta; rundor, mellanrum och oaser styr var den hamnar.
 // Ren logik utan DOM.
-import { STORLEK, RUTA } from './varld.js';
+import { STORLEK } from './varld.js';
 
 export const FPH = {
-  forradPerKm: 100000, forradHalvering: 1, rutaM2: 100, malMax: 200000, gapMaxRutor: 6,
-  oasBesok: 5, oasAvstandM: 300, oasRadieM: 100, oasFukt: 120, oasMax: 200, fuktBrus: 20,
+  forradPerKm: 100000, forradHalvering: 1, rutaM2: 100, malMax: 200000, gapMaxRutor: 6, fuktBrus: 20,
 };
 
 const SADD_AVSTAND = 3; // = NPH.spridMaxRutor: tak gräs och ingen vidare kortspridning
@@ -195,36 +194,3 @@ export function koaPass(N, F, rutt) {
   return { runda: runda * FPH.rutaM2, gap: (nya.length - runda) * FPH.rutaM2 };
 }
 
-// Nya oaser: rutor i passet som besökts på minst oasBesok dagar och inte har någon oas
-// inom oasAvstandM. Position = rutans mittpunkt i meter.
-export function nyaOaser(N, oaser, rutt) {
-  const nya = [], alla = oaser.slice();
-  const fri = (x, y) => alla.every(o => Math.hypot(o.x - x, o.y - y) >= FPH.oasAvstandM);
-  const kandidater = [...rutt].filter(i => N.besok[i] >= FPH.oasBesok).sort((a, b) => N.besok[b] - N.besok[a] || a - b);
-  for (const i of kandidater) {
-    if (alla.length >= FPH.oasMax) break;
-    const rx = i % STORLEK, x = rx * RUTA + RUTA / 2, y = ((i - rx) / STORLEK) * RUTA + RUTA / 2;
-    if (fri(x, y)) { const o = { x, y }; nya.push(o); alla.push(o); }
-  }
-  return nya;
-}
-
-// fukt = fuktBas + bidrag från alla oaser (tak 255) inom oasRadieM. Idempotent.
-// Returnerar index vars fukt ändrades.
-export function tillampaOaser(varld, oaser) {
-  const R = FPH.oasRadieM, extra = new Map();
-  for (const o of oaser) {
-    const x0 = Math.max(0, Math.floor((o.x - R) / RUTA)), x1 = Math.min(STORLEK - 1, Math.floor((o.x + R) / RUTA));
-    const y0 = Math.max(0, Math.floor((o.y - R) / RUTA)), y1 = Math.min(STORLEK - 1, Math.floor((o.y + R) / RUTA));
-    for (let ry = y0; ry <= y1; ry++) for (let rx = x0; rx <= x1; rx++) {
-      const d = Math.hypot(rx * RUTA + RUTA / 2 - o.x, ry * RUTA + RUTA / 2 - o.y);
-      if (d < R) { const i = ry * STORLEK + rx; extra.set(i, (extra.get(i) || 0) + FPH.oasFukt * (1 - d / R)); }
-    }
-  }
-  const andrade = [];
-  for (const [i, e] of extra) {
-    const v = Math.min(255, Math.round(varld.fuktBas[i] + e));
-    if (varld.fukt[i] !== v) { varld.fukt[i] = v; andrade.push(i); }
-  }
-  return andrade;
-}

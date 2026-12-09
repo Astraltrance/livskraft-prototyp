@@ -3,7 +3,7 @@ import { FARDSATT, XP_TABELL, xpForAvsnitt, levelKrav, nivaBonus, laggTillXp, sa
 import { skapaVarld, STORLEK, RUTA, MITT, MARK_NAMN } from './varld.js';
 import { NPH, STADIER, radie, skapaNatur, passera, vaxa, sprid, boost, gronYtaM2, raknaStadier } from './natur.js';
 import { lasGpx, promenadId, tillVarld, segment, lokalDag } from './gpx.js';
-import { kodaNatur, avkodaNatur } from './sparning.js';
+import { kodaNatur, avkodaNatur, kodaLista, avkodaLista } from './sparning.js';
 import { FPH, skapaForrad, tjana, spendera, koaPass, nyaOaser, tillampaOaser } from './forrad.js';
 import { skapaKamera, skapaRitare, ritaFigur, KARAKTARER } from './rendering.js';
 import { oppnaPanel, stangPanel, panelId, dialog, toast, esc } from './paneler.js';
@@ -34,7 +34,7 @@ function nollstallNatur() {
 }
 
 // ---------- Sparning ----------
-const sparData = () => JSON.stringify({ v: 2, S: { ...S, sparadVid: Date.now() }, natur: kodaNatur(N) });
+const sparData = () => JSON.stringify({ v: 2, S: { ...S, sparadVid: Date.now(), forrad: { ...S.forrad, mal: kodaLista(S.forrad.mal) } }, natur: kodaNatur(N) });
 let sparFelVisat = false;
 function spara() {
   if (lagra.skriv(NYCKEL, sparData())) { sparFelVisat = false; return; }
@@ -45,6 +45,7 @@ function spara() {
 function laddaFran(text) {
   const d = JSON.parse(text);
   if (!d || d.v !== 2 || !d.S || typeof d.natur !== 'string') throw new Error('okänt format');
+  if (d.S.forrad && typeof d.S.forrad.mal === 'string') d.S.forrad.mal = avkodaLista(d.S.forrad.mal);   // kastar om trasig
   const rent = rensaTillstand(d.S, nytt(), Object.keys(KARAKTARER), STORLEK * RUTA - 1);
   avkodaNatur(N, d.natur);   // kastar utan att röra N om strängen är trasig
   S = rent;

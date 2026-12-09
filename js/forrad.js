@@ -12,7 +12,8 @@ export const FPH = {
 const SADD_AVSTAND = 3; // = NPH.spridMaxRutor: tak gräs och ingen vidare kortspridning
 
 export function skapaForrad() {
-  return { forrad: 0, attSprida: 0, malRunda: [], malGap: [], spenderat: { runda: 0, gap: 0, fukt: 0 } };
+  // mal: en kö i passordning (specen 2.1). Rundans rutor som i, mellanrummens som −1−i.
+  return { forrad: 0, attSprida: 0, mal: [], spenderat: { runda: 0, gap: 0, fukt: 0 } };
 }
 
 export function tjana(F, km, A) {
@@ -99,11 +100,12 @@ export function spendera(N, varld, F, dygn) {
     F.forrad = Math.max(0, F.forrad - FPH.rutaM2); F.attSprida = Math.max(0, F.attSprida - FPH.rutaM2);
     F.spenderat[kat] += FPH.rutaM2;
   };
-  for (const [ko, kat] of [[F.malRunda, 'runda'], [F.malGap, 'gap']]) {
-    let k = 0;
-    while (antal > 0 && k < ko.length) { const i = ko[k++]; if (saRuta(N, i)) betala(i, kat); }
-    ko.splice(0, k);
+  let k = 0;
+  while (antal > 0 && k < F.mal.length) {
+    const e = F.mal[k++], i = e < 0 ? -1 - e : e;
+    if (saRuta(N, i)) betala(i, e < 0 ? 'gap' : 'runda');
   }
+  F.mal.splice(0, k);
   if (antal > 0) for (const i of fuktflode(N, varld, antal)) betala(i, 'fukt');
   return satta;
 }
@@ -171,16 +173,26 @@ export function mellanrum(N, rutt) {
   return traff.map(t => t[1]);
 }
 
-// Köar passets insida och mellanrum för förrådet. Returnerar köad yta (m²) per kategori.
+// Köar passets insida och sedan dess mellanrum sist i kön. Redan köade rutor köas inte igen.
+// Taket malMax tar bort äldst först; är passet ensamt större behålls dess yttersta rutor.
+// Returnerar faktiskt köad yta (m²) per kategori.
 export function koaPass(N, F, rutt) {
-  const koad = new Set(F.malRunda); for (const i of F.malGap) koad.add(i);   // redan köat köas inte igen
-  const inne = insida(rutt).filter(i => N.stadium[i] === 0 && !koad.has(i));
-  for (const i of inne) koad.add(i);
-  const gap = mellanrum(N, rutt).filter(i => !koad.has(i));
-  for (const i of inne) F.malRunda.push(i);   // inte push(...lista): stora rundor spränger stacken
-  for (const i of gap) F.malGap.push(i);
-  for (const ko of [F.malRunda, F.malGap]) if (ko.length > FPH.malMax) ko.splice(0, ko.length - FPH.malMax);
-  return { runda: inne.length * FPH.rutaM2, gap: gap.length * FPH.rutaM2 };
+  const koad = new Uint8Array(N.stadium.length);
+  for (const e of F.mal) koad[e < 0 ? -1 - e : e] = 1;
+  const nya = [];
+  let runda = 0;
+  for (const i of insida(rutt)) {
+    if (nya.length >= FPH.malMax) break;
+    if (N.stadium[i] === 0 && !koad[i]) { koad[i] = 1; nya.push(i); runda++; }
+  }
+  for (const i of mellanrum(N, rutt)) {
+    if (nya.length >= FPH.malMax) break;
+    if (!koad[i]) { koad[i] = 1; nya.push(-1 - i); }
+  }
+  const over = F.mal.length + nya.length - FPH.malMax;
+  if (over > 0) F.mal.splice(0, over);
+  for (const e of nya) F.mal.push(e);   // inte push(...lista): stora rundor spränger stacken
+  return { runda: runda * FPH.rutaM2, gap: (nya.length - runda) * FPH.rutaM2 };
 }
 
 // Nya oaser: rutor i passet som besökts på minst oasBesok dagar och inte har någon oas

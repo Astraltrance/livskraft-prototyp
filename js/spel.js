@@ -158,7 +158,7 @@ function ram(nu) {
     kmh = m * S.hastighet;
     const meter = kmh / 3.6 * dt * S.tidsfaktor;
     let dx = 0, dy = 0;
-    if (meter > 0) {   // joystick i skärmled → världsled (kartan kan vara roterad)
+    if (meter > 0) {   // joystick i skärmled → världsled
       const ux = joy.x / m, uy = joy.y / m, c = Math.cos(-kam.vinkel), s = Math.sin(-kam.vinkel);
       dx = (ux * c - uy * s) * meter; dy = (ux * s + uy * c) * meter;
     }
@@ -201,7 +201,6 @@ function uppdateraHud() {
   }
   const kvar = Math.max(0, Math.ceil((S.boostKlarVid - Date.now()) / 1000));
   $('#bBoost').textContent = kvar ? `${kvar} s` : boostLage ? 'Avbryt' : 'Boost';
-  $('#kompass').style.transform = `rotate(${kam.vinkel}rad)`;
   uppdateraSkala();
 }
 const kraverStopp = namn => { if (lage === 'full') return true; toast(`${namn} kräver stillastående`); return false; };
@@ -223,9 +222,9 @@ canvas.addEventListener('pointermove', e => {
     kam.x -= (dx * c - dy * s) / kam.zoom; kam.y -= (dx * s + dy * c) / kam.zoom; kam.folj = false;
   } else if (pek.size === 2) {
     flyttat = true;
-    const [a, b] = [...pek.values()], d = Math.hypot(b.x - a.x, b.y - a.y), v = Math.atan2(b.y - a.y, b.x - a.x);
-    if (gest) { kam.zoom = Math.max(0.15, Math.min(8, kam.zoom * d / gest.d)); kam.vinkel += v - gest.v; }
-    gest = { d, v };
+    const [a, b] = [...pek.values()], d = Math.hypot(b.x - a.x, b.y - a.y);
+    if (gest) kam.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, kam.zoom * d / gest.d));   // kartan är låst mot norr: ingen vridning
+    gest = { d };
   }
 });
 const slapp = e => {
@@ -234,7 +233,22 @@ const slapp = e => {
 };
 canvas.addEventListener('pointerup', slapp); canvas.addEventListener('pointercancel', slapp);
 canvas.addEventListener('wheel', e => { e.preventDefault(); kam.zoom = Math.max(0.15, Math.min(8, kam.zoom * Math.exp(-e.deltaY * 0.0015))); }, { passive: false });
-$('#bNorr').onclick = () => { kam.vinkel = 0; };
+
+// ---------- Helskärm ----------
+const helskarmKnapp = $('#bHelskarm');
+if (document.fullscreenEnabled) {
+  helskarmKnapp.hidden = false;
+  helskarmKnapp.onclick = () => {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => toast('Helskärm stöds inte här'));
+  };
+  document.addEventListener('fullscreenchange', () => {
+    const pa = !!document.fullscreenElement;
+    helskarmKnapp.setAttribute('aria-pressed', pa);
+    const text = pa ? 'Lämna helskärm' : 'Helskärm';
+    helskarmKnapp.title = text; helskarmKnapp.setAttribute('aria-label', text);
+  });
+}
 const ZOOM_MIN = 0.15, ZOOM_MAX = 8;
 const zooma = f => { kam.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, kam.zoom * f)); uppdateraSkala(); };
 $('#bZoomIn').onclick = () => zooma(1.5);

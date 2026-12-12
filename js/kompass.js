@@ -77,6 +77,11 @@ export function startaKompass(knapp, ros, toast) {
     }
     lyssna();
     toast('Kompassen söker riktning …');
-    setTimeout(() => { if (!fatt) toast('Ingen kompass hittades i den här enheten'); }, 2000);
+    setTimeout(() => {
+      if (fatt) return;
+      // I en inbäddad ram (t.ex. en delad förhandsvisning) kan webbläsaren spärra riktningssensorn.
+      let inbaddad = false; try { inbaddad = window.self !== window.top; } catch { inbaddad = true; }
+      toast(inbaddad ? 'Kompassen är spärrad i den här förhandsvisningen – öppna spelet direkt i webbläsaren' : 'Ingen kompass hittades i den här enheten', 4000);
+    }, 2000);
   };
 }

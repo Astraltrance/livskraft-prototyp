@@ -196,6 +196,7 @@ function uppdateraHud() {
       if (['statistik', 'karaktar', 'installningar', 'meny', 'importera'].includes(panelId())) stangPanel();
       if (boostLage) { boostLage = false; toast('Boost avbruten – kräver stillastående'); }
     }
+    if (lage === 'last') stangKartmeny();   // fartspärren: inga inställningar över 8 km/h
   }
   const kvar = Math.max(0, Math.ceil((S.boostKlarVid - Date.now()) / 1000));
   $('#bBoost').textContent = kvar ? `${kvar} s` : boostLage ? 'Avbryt' : 'Boost';
@@ -283,8 +284,9 @@ kartKnapp.onclick = () => { if (kartmenyOppen()) stangKartmeny(); else oppnaKart
 for (const b of kartmeny.querySelectorAll('.kartval')) b.onclick = () => valjKartlage(b.dataset.lage);
 for (const t of ['pointerdown', 'pointermove', 'input', 'keydown']) kartmeny.addEventListener(t, aktivitetKartmeny);
 kartmeny.addEventListener('keydown', e => { if (e.key === 'Escape') { stangKartmeny(); kartKnapp.focus(); } });
-gronReglage.addEventListener('input', () => { gronProcent = Number(gronReglage.value); gronText.textContent = `${gronProcent} %`; });
-gronReglage.addEventListener('change', () => lagra.skriv(GRONNYCKEL, String(gronProcent)));
+gronReglage.addEventListener('input', () => {   // sparas direkt: alla telefoner skickar inte 'change' när fingret släpper
+  gronProcent = Number(gronReglage.value); gronText.textContent = `${gronProcent} %`; lagra.skriv(GRONNYCKEL, String(gronProcent));
+});
 canvas.addEventListener('pointerdown', () => { if (kartmenyOppen()) stangKartmeny(); });
 // Listans överkant följer poängrutans underkant, som blir lägre när chipsen radbryts på smala skärmar.
 const matHud = () => document.documentElement.style.setProperty('--hudb', `${Math.round($('#hud').getBoundingClientRect().bottom)}px`);

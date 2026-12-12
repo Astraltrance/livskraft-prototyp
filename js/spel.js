@@ -6,13 +6,13 @@ import { lasGpx, promenadId, tillVarld, segment, lokalDag } from './gpx.js?v=4';
 import { kodaNatur, avkodaNatur, kodaLista, avkodaLista } from './sparning.js';
 import { FPH, skapaForrad, tjana, spendera, koaPass } from './forrad.js';
 import { OPH, LIV, nyOas, hojNivaer, tillampaOaser, spridOaser } from './oaser.js';
-import { skapaKamera, skapaRitare, ritaFigur, KARAKTARER } from './rendering.js?v=4';
+import { skapaKamera, skapaRitare, ritaFigur, KARAKTARER } from './rendering.js?v=5';
 import { startaKompass } from './kompass.js?v=3';
 import { oppnaPanel, stangPanel, panelId, dialog, toast, esc } from './paneler.js';
 
 {
 const $ = s => document.querySelector(s);
-const NYCKEL = 'livskraft-proto-v1', NOTNYCKEL = 'livskraft-proto-noter', KARTNYCKEL = 'livskraft-proto-kartlage';
+const NYCKEL = 'livskraft-proto-v1', NOTNYCKEL = 'livskraft-proto-noter', KARTNYCKEL = 'livskraft-proto-kartlage', GRONNYCKEL = 'livskraft-proto-gronska';
 const DYGN = 86400000, MAX_IKAPP_DYGN = 30, UPPSPELNING_MS = 6000;
 const lagra = { las(k) { try { return localStorage.getItem(k); } catch { return null; } }, skriv(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } } };
 const tal = (n, d = 1) => n.toLocaleString('sv-SE', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -168,7 +168,7 @@ function ram(nu) {
   if (boostEffekt) { boostEffekt.alfa -= dt * 1.2; if (boostEffekt.alfa <= 0) boostEffekt = null; }
   if (kam.folj) { kam.x = S.spelare.x; kam.y = S.spelare.y; }
   ritare.rita(kam, S.spelare, { visaRadie: S.visaRadie, radieM: radie(S.level), karaktar: S.karaktar, boostLage, boostEffekt,
-    rutt: uppspelning ? uppspelning.rutt : null, oaser: S.oaser, tid: nu, kartlage, hemma: S.hemma });
+    rutt: uppspelning ? uppspelning.rutt : null, oaser: S.oaser, tid: nu, kartlage, hemma: S.hemma, gronOpacitet: gronProcent / 100 });
   if (nu - hudTid > 200) { hudTid = nu; uppdateraHud(); }
   if (nu - sparTid > 10000 && !uppspelning) { sparTid = nu; spara(); }
   requestAnimationFrame(ram);
@@ -248,7 +248,35 @@ function visaKartlage() {
     knapp.setAttribute('aria-label', `Karta: ${KARTTEXT[visas].toLowerCase()}`);
   }
   $('#osmkalla').hidden = visas === 'spel';
+  const gr = $('#gronska'), visaGr = visas === 'blandat';
+  if (gr.hidden === visaGr) { gr.hidden = !visaGr; if (!visaGr) stangGronska(); }
 }
+
+// Grönskans synlighet i blandat läge. Brickan visar procenten; ett tryck fäller ut reglaget,
+// som fälls ihop av sig självt efter en stund utan användning eller när man trycker på kartan.
+const GRON_STANG_MS = 2500;
+let gronProcent = Math.max(10, Math.min(100, Number(lagra.las(GRONNYCKEL)) || 85)), gronTimer = 0, gronDrar = false;
+const gronEl = $('#gronska'), gronKnapp = $('#bGronska'), gronReglage = $('#gronskaReglage');
+gronReglage.value = gronProcent; $('#gronskaText').textContent = `${gronProcent} %`;
+function stangGronska() {
+  clearTimeout(gronTimer); gronDrar = false;
+  gronEl.classList.remove('oppen'); gronKnapp.setAttribute('aria-expanded', 'false');
+}
+function stangGronskaSnart() { clearTimeout(gronTimer); if (!gronDrar) gronTimer = setTimeout(stangGronska, GRON_STANG_MS); }
+gronKnapp.onclick = () => {
+  if (gronEl.classList.contains('oppen')) { stangGronska(); return; }
+  gronEl.classList.add('oppen'); gronKnapp.setAttribute('aria-expanded', 'true'); stangGronskaSnart();
+};
+gronReglage.addEventListener('input', () => {
+  gronProcent = Number(gronReglage.value); $('#gronskaText').textContent = `${gronProcent} %`; stangGronskaSnart();
+});
+gronReglage.addEventListener('change', () => lagra.skriv(GRONNYCKEL, String(gronProcent)));
+gronReglage.addEventListener('pointerdown', () => { gronDrar = true; clearTimeout(gronTimer); });
+for (const t of ['pointerup', 'pointercancel']) gronReglage.addEventListener(t, () => { gronDrar = false; stangGronskaSnart(); });
+gronReglage.addEventListener('focus', () => { if (gronReglage.matches(':focus-visible')) clearTimeout(gronTimer); });   // tangentbord: håll öppet medan den har fokus
+gronReglage.addEventListener('blur', stangGronskaSnart);
+gronEl.addEventListener('keydown', e => { if (e.key === 'Escape') { stangGronska(); gronKnapp.focus(); } });
+canvas.addEventListener('pointerdown', () => { if (gronEl.classList.contains('oppen')) stangGronska(); });
 $('#bKarta').onclick = () => {
   if (!S.hemma) { toast('Importera en promenad först, så vet spelet var den verkliga kartan ligger'); return; }
   kartlage = KARTLAGEN[(KARTLAGEN.indexOf(kartlage) + 1) % KARTLAGEN.length];

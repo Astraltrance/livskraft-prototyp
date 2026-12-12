@@ -52,6 +52,15 @@ button:disabled{opacity:.45}
 #zoom{position:fixed;left:8px;bottom:calc(var(--simh,210px) + 10px);z-index:5;display:flex;flex-direction:column;gap:8px}
 #zoom button{width:52px;height:52px;padding:0;font-size:26px;line-height:1}
 #zoom #bKarta{font-size:11px;line-height:1.15}
+/* Grönskans synlighet i blandat läge: en liten bricka bredvid Karta som fälls ut till ett reglage */
+.kartrad{position:relative}
+#gronska{position:absolute;left:60px;top:4px;height:44px;display:flex;align-items:center;gap:8px;padding:0 6px 0 4px;border-radius:22px;white-space:nowrap}
+#gronska[hidden]{display:none}
+#zoom #bGronska{width:auto;height:36px;min-height:36px;min-width:44px;padding:0 10px;font-size:13px;line-height:1;border-radius:18px;display:flex;align-items:center;gap:6px}
+#bGronska i{display:block;width:12px;height:12px;border-radius:50%;background:#3f8f3a;box-shadow:0 0 0 2px rgba(255,255,255,.8)}
+#gronskaReglage{width:0;min-height:36px;accent-color:var(--liv);opacity:0;pointer-events:none;transition:width .2s ease,opacity .2s ease}
+#gronska.oppen #gronskaReglage{width:150px;opacity:1;pointer-events:auto}
+@media (prefers-reduced-motion:reduce){#gronskaReglage{transition:none}}
 #osmkalla{position:fixed;right:8px;bottom:calc(var(--simh,210px) + 60px);z-index:5;font-size:11px;font-weight:700;padding:2px 8px;border-radius:8px;background:rgba(255,255,255,.85);color:#333}
 #osmkalla a{color:inherit}
 #skala{position:fixed;left:70px;bottom:calc(var(--simh,210px) + 12px);z-index:5;font-size:12px;font-weight:800;color:#2a2116;text-shadow:0 0 3px #fff8e8,0 0 3px #fff8e8;pointer-events:none}
@@ -147,7 +156,13 @@ textarea{width:100%;min-height:110px;border-radius:12px;border:1px solid var(--l
 <div id="las"><div class="panel"><b>Spelet är låst</b>Över 8 km/h är spelinteraktionen låst. Registreringen och naturens uppvaknande fortsätter. Stanna för att använda spelet.</div></div>
 
 <div id="zoom" role="group" aria-label="Zoom">
-  <button id="bKarta" title="Byt karta: spel, verklig eller blandat" aria-label="Karta: spelkarta">Karta<br>Spel</button>
+  <div class="kartrad">
+    <button id="bKarta" title="Byt karta: spel, verklig eller blandat" aria-label="Karta: spelkarta">Karta<br>Spel</button>
+    <div id="gronska" class="panel" hidden>
+      <button id="bGronska" aria-expanded="false" aria-controls="gronskaReglage" title="Grönskans synlighet"><i></i><span id="gronskaText">85 %</span></button>
+      <input type="range" id="gronskaReglage" min="10" max="100" step="5" value="85" aria-label="Grönskans synlighet i procent">
+    </div>
+  </div>
   <button id="bHelskarm" title="Helskärm" aria-label="Helskärm" aria-pressed="false" hidden>
     <svg class="in" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
     <svg class="ut" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>
@@ -184,6 +199,6 @@ textarea{width:100%;min-height:110px;border-radius:12px;border:1px solid var(--l
 <div id="toast" role="status"></div>
 <input type="file" id="gpxfil" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden>
 
-<script type="module" src="js/spel.js?v=4"></script>
+<script type="module" src="js/spel.js?v=5"></script>
 </body>
 </html>

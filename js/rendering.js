@@ -122,7 +122,8 @@ export function skapaRitare(canvas, varld, N) {
   const ctx = canvas.getContext('2d');
   const off = document.createElement('canvas'); off.width = off.height = STORLEK;
   const octx = off.getContext('2d'), img = octx.createImageData(STORLEK, STORLEK);
-  // Bara växtligheten, genomskinlig där inget växer: läggs över den verkliga kartan i blandat läge
+  // Bara växtligheten med fulla färger, genomskinlig där inget växer: läggs över den verkliga
+  // kartan i blandat läge, och spelaren styr hur tydlig den är med ett reglage
   const gron = document.createElement('canvas'); gron.width = gron.height = STORLEK;
   const gctx = gron.getContext('2d'), gimg = gctx.createImageData(STORLEK, STORLEK);
   const osm = skapaKartlager();
@@ -131,7 +132,7 @@ export function skapaRitare(canvas, varld, N) {
   function uppdateraRuta(i) {
     const st = N.stadium[i], c = farg(varld.typ[i], varld.fukt[i], st, N.besok[i] > 0, i), o = i * 4;
     img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
-    if (st > 0) { const [v, t] = VAXTFARG[st]; gimg.data[o] = v[0]; gimg.data[o + 1] = v[1]; gimg.data[o + 2] = v[2]; gimg.data[o + 3] = Math.round(255 * t); }
+    if (st > 0) { const v = VAXTFARG[st][0]; gimg.data[o] = v[0]; gimg.data[o + 1] = v[1]; gimg.data[o + 2] = v[2]; gimg.data[o + 3] = 255; }
     else gimg.data[o + 3] = 0;
     smutsig = true;
   }
@@ -222,8 +223,11 @@ export function skapaRitare(canvas, varld, N) {
       ctx.drawImage(off, 0, 0, STORLEK * RUTA, STORLEK * RUTA);
       if (kam.zoom >= 1.2) dekor(kam, w, h);
     } else if (lage === 'blandat') {
-      ctx.globalAlpha = 0.8; ctx.drawImage(gron, 0, 0, STORLEK * RUTA, STORLEK * RUTA); ctx.globalAlpha = 1;
+      ctx.globalAlpha = opt.gronOpacitet ?? 0.85;
+      ctx.imageSmoothingEnabled = false;   // skarpa rutor även utzoomat, annars bleks kanterna ut mot kartan
+      ctx.drawImage(gron, 0, 0, STORLEK * RUTA, STORLEK * RUTA);
       if (kam.zoom >= 1.2) dekor(kam, w, h, true);
+      ctx.globalAlpha = 1;
     }
     if (opt.oaser) for (const o of opt.oaser) ritaOas(ctx, o, kam.zoom, opt.tid || 0);   // bara ritad ovanpå, ändrar ingen mark
     if (opt.rutt && opt.rutt.length > 1) {

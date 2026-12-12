@@ -158,10 +158,7 @@ function ram(nu) {
     kmh = m * S.hastighet;
     const meter = kmh / 3.6 * dt * S.tidsfaktor;
     let dx = 0, dy = 0;
-    if (meter > 0) {   // joystick i skärmled → världsled
-      const ux = joy.x / m, uy = joy.y / m, c = Math.cos(-kam.vinkel), s = Math.sin(-kam.vinkel);
-      dx = (ux * c - uy * s) * meter; dy = (ux * s + uy * c) * meter;
-    }
+    if (meter > 0) { dx = joy.x / m * meter; dy = joy.y / m * meter; }   // kartan är låst mot norr: skärmled = världsled
     forflytta(dx, dy, kmh, simMin);
     if (kmh > 0) simStillaSedan = nu;
     else if (simPass && nu - simStillaSedan > 10000) avslutaSimPass();
@@ -218,8 +215,7 @@ canvas.addEventListener('pointermove', e => {
   if (pek.size === 1) {
     if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) flyttat = true;
     if (!flyttat) return;
-    const c = Math.cos(-kam.vinkel), s = Math.sin(-kam.vinkel);
-    kam.x -= (dx * c - dy * s) / kam.zoom; kam.y -= (dx * s + dy * c) / kam.zoom; kam.folj = false;
+    kam.x -= dx / kam.zoom; kam.y -= dy / kam.zoom; kam.folj = false;
   } else if (pek.size === 2) {
     flyttat = true;
     const [a, b] = [...pek.values()], d = Math.hypot(b.x - a.x, b.y - a.y);

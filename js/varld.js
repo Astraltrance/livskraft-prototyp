@@ -32,12 +32,6 @@ function skapaBrus(fro) {
   return (x, y, skala) => v(x / skala, y / skala) * 0.55 + v(x / (skala / 2.3) + 31, y / (skala / 2.3) + 7) * 0.3 + v(x / (skala / 6) + 9, y / (skala / 6) + 53) * 0.15;
 }
 
-export function rutaVid(varld, xm, ym) {
-  const rx = Math.floor(xm / RUTA), ry = Math.floor(ym / RUTA);
-  if (rx < 0 || ry < 0 || rx >= STORLEK || ry >= STORLEK) return -1;
-  return ry * STORLEK + rx;
-}
-
 export function skapaVarld(fro = 42) {
   const S = STORLEK, N = S * S, rnd = mulberry32(fro);
   const hojd = skapaBrus(fro), dynmask = skapaBrus(fro + 1), fuktbrus = skapaBrus(fro + 2);

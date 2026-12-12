@@ -114,7 +114,7 @@ function ritaOas(c, o, zoom, tid) {
   }
 }
 
-export function skapaKamera() { return { x: MITT, y: MITT, zoom: 1.6, vinkel: 0, folj: true }; }
+export function skapaKamera() { return { x: MITT, y: MITT, zoom: 1.6, folj: true }; }
 
 export function skapaRitare(canvas, varld, N) {
   const ctx = canvas.getContext('2d');
@@ -133,8 +133,7 @@ export function skapaRitare(canvas, varld, N) {
   function skarmTillVarld(px, py, kam) {
     const w = canvas.clientWidth, h = canvas.clientHeight;
     const dx = (px - w / 2) / kam.zoom, dy = (py - h / 2) / kam.zoom;
-    const c = Math.cos(-kam.vinkel), s = Math.sin(-kam.vinkel);
-    return { x: kam.x + dx * c - dy * s, y: kam.y + dx * s + dy * c };
+    return { x: kam.x + dx, y: kam.y + dy };
   }
 
   const BLOMFARG = ['#f5d142', '#e86a92', '#ffffff', '#9b7be0'];
@@ -207,7 +206,7 @@ export function skapaRitare(canvas, varld, N) {
     if (smutsig) { octx.putImageData(img, 0, 0); smutsig = false; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#7d6548'; ctx.fillRect(0, 0, w, h);
-    ctx.translate(w / 2, h / 2); ctx.rotate(kam.vinkel); ctx.scale(kam.zoom, kam.zoom); ctx.translate(-kam.x, -kam.y);
+    ctx.translate(w / 2, h / 2); ctx.scale(kam.zoom, kam.zoom); ctx.translate(-kam.x, -kam.y);
     ctx.imageSmoothingEnabled = kam.zoom < 1.2;
     ctx.drawImage(off, 0, 0, STORLEK * RUTA, STORLEK * RUTA);
     if (kam.zoom >= 1.2) dekor(kam, w, h);
@@ -230,7 +229,7 @@ export function skapaRitare(canvas, varld, N) {
       const e = opt.boostEffekt; ctx.strokeStyle = `rgba(90,170,60,${e.alfa})`; ctx.lineWidth = 3 / kam.zoom;
       ctx.beginPath(); ctx.arc(e.x, e.y, NPH.boostRadie * (2 - e.alfa), 0, 7); ctx.stroke();
     }
-    ctx.save(); ctx.translate(spelare.x, spelare.y); ctx.rotate(-kam.vinkel); ctx.scale(1 / kam.zoom, 1 / kam.zoom);
+    ctx.save(); ctx.translate(spelare.x, spelare.y); ctx.scale(1 / kam.zoom, 1 / kam.zoom);
     ritaFigur(ctx, opt.karaktar, 1.15); ctx.restore();
   }
 

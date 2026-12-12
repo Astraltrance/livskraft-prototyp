@@ -7,7 +7,7 @@ import { kodaNatur, avkodaNatur, kodaLista, avkodaLista } from './sparning.js';
 import { FPH, skapaForrad, tjana, spendera, koaPass } from './forrad.js';
 import { OPH, LIV, nyOas, hojNivaer, tillampaOaser, spridOaser } from './oaser.js';
 import { skapaKamera, skapaRitare, ritaFigur, KARAKTARER } from './rendering.js';
-import { startaKompass } from './kompass.js';
+import { startaKompass } from './kompass.js?v=3';
 import { oppnaPanel, stangPanel, panelId, dialog, toast, esc } from './paneler.js';
 
 {

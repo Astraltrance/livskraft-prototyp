@@ -59,6 +59,17 @@ export function tillVarld(pkt, hemma, mittM, maxM) {
   return { pts, utanfor };
 }
 
+// Samma omräkning som tillVarld, åt båda hållen, för en enskild punkt. Används av den
+// verkliga kartan så att kartrutor och promenader hamnar på exakt samma ställe.
+export function latLonTillVarld(lat, lon, hemma, mittM) {
+  const mPerLon = M_PER_GRAD * Math.cos(hemma.lat * Math.PI / 180);
+  return { x: mittM + (lon - hemma.lon) * mPerLon, y: mittM - (lat - hemma.lat) * M_PER_GRAD };
+}
+export function varldTillLatLon(x, y, hemma, mittM) {
+  const mPerLon = M_PER_GRAD * Math.cos(hemma.lat * Math.PI / 180);
+  return { lat: hemma.lat - (y - mittM) / M_PER_GRAD, lon: hemma.lon + (x - mittM) / mPerLon };
+}
+
 // Punkterna slås ihop till fönster om minst 20 m nettoförflyttning eller 30 s, så att
 // GPS-brus när man står still (någon meter per sekund) blir paus i stället för rörelse.
 const FONSTER_M = 20, FONSTER_S = 30;

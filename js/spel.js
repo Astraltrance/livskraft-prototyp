@@ -2,17 +2,17 @@
 import { FARDSATT, XP_TABELL, xpForAvsnitt, levelKrav, nivaBonus, laggTillXp, sakerhetslage, formatYta, rensaTillstand, skalstock } from './regler.js';
 import { skapaVarld, STORLEK, RUTA, MITT, MARK_NAMN } from './varld.js';
 import { NPH, STADIER, radie, skapaNatur, passera, vaxa, sprid, boost, gronYtaM2, raknaStadier } from './natur.js';
-import { lasGpx, promenadId, tillVarld, segment, lokalDag } from './gpx.js';
+import { lasGpx, promenadId, tillVarld, segment, lokalDag } from './gpx.js?v=4';
 import { kodaNatur, avkodaNatur, kodaLista, avkodaLista } from './sparning.js';
 import { FPH, skapaForrad, tjana, spendera, koaPass } from './forrad.js';
 import { OPH, LIV, nyOas, hojNivaer, tillampaOaser, spridOaser } from './oaser.js';
-import { skapaKamera, skapaRitare, ritaFigur, KARAKTARER } from './rendering.js';
+import { skapaKamera, skapaRitare, ritaFigur, KARAKTARER } from './rendering.js?v=4';
 import { startaKompass } from './kompass.js?v=3';
 import { oppnaPanel, stangPanel, panelId, dialog, toast, esc } from './paneler.js';
 
 {
 const $ = s => document.querySelector(s);
-const NYCKEL = 'livskraft-proto-v1', NOTNYCKEL = 'livskraft-proto-noter';
+const NYCKEL = 'livskraft-proto-v1', NOTNYCKEL = 'livskraft-proto-noter', KARTNYCKEL = 'livskraft-proto-kartlage';
 const DYGN = 86400000, MAX_IKAPP_DYGN = 30, UPPSPELNING_MS = 6000;
 const lagra = { las(k) { try { return localStorage.getItem(k); } catch { return null; } }, skriv(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } } };
 const tal = (n, d = 1) => n.toLocaleString('sv-SE', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -168,7 +168,7 @@ function ram(nu) {
   if (boostEffekt) { boostEffekt.alfa -= dt * 1.2; if (boostEffekt.alfa <= 0) boostEffekt = null; }
   if (kam.folj) { kam.x = S.spelare.x; kam.y = S.spelare.y; }
   ritare.rita(kam, S.spelare, { visaRadie: S.visaRadie, radieM: radie(S.level), karaktar: S.karaktar, boostLage, boostEffekt,
-    rutt: uppspelning ? uppspelning.rutt : null, oaser: S.oaser, tid: nu });
+    rutt: uppspelning ? uppspelning.rutt : null, oaser: S.oaser, tid: nu, kartlage, hemma: S.hemma });
   if (nu - hudTid > 200) { hudTid = nu; uppdateraHud(); }
   if (nu - sparTid > 10000 && !uppspelning) { sparTid = nu; spara(); }
   requestAnimationFrame(ram);
@@ -199,6 +199,7 @@ function uppdateraHud() {
   }
   const kvar = Math.max(0, Math.ceil((S.boostKlarVid - Date.now()) / 1000));
   $('#bBoost').textContent = kvar ? `${kvar} s` : boostLage ? 'Avbryt' : 'Boost';
+  visaKartlage();
   uppdateraSkala();
 }
 const kraverStopp = namn => { if (lage === 'full') return true; toast(`${namn} kräver stillastående`); return false; };
@@ -233,6 +234,26 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); kam.zoom = Math.max(
 
 // ---------- Kompass ----------
 startaKompass($('#kompass'), $('#kompassRos'), toast);
+
+// ---------- Kartläge: spelkarta, verklig karta (OpenStreetMap) eller blandat ----------
+// Ett visningsval, inte speldata: sparas för sig och påverkar inga regler.
+const KARTLAGEN = ['spel', 'verklig', 'blandat'];
+const KARTKNAPP = { spel: 'Spel', verklig: 'Verklig', blandat: 'Blandat' };
+const KARTTEXT = { spel: 'Spelkarta', verklig: 'Verklig karta', blandat: 'Blandat: verklig karta med grönskan' };
+let kartlage = KARTLAGEN.includes(lagra.las(KARTNYCKEL)) ? lagra.las(KARTNYCKEL) : 'spel';
+function visaKartlage() {
+  const visas = S.hemma ? kartlage : 'spel', knapp = $('#bKarta');
+  if (knapp.dataset.lage !== visas) {
+    knapp.dataset.lage = visas; knapp.innerHTML = `Karta<br>${KARTKNAPP[visas]}`;
+    knapp.setAttribute('aria-label', `Karta: ${KARTTEXT[visas].toLowerCase()}`);
+  }
+  $('#osmkalla').hidden = visas === 'spel';
+}
+$('#bKarta').onclick = () => {
+  if (!S.hemma) { toast('Importera en promenad först, så vet spelet var den verkliga kartan ligger'); return; }
+  kartlage = KARTLAGEN[(KARTLAGEN.indexOf(kartlage) + 1) % KARTLAGEN.length];
+  lagra.skriv(KARTNYCKEL, kartlage); visaKartlage(); toast(KARTTEXT[kartlage]);
+};
 
 // ---------- Helskärm ----------
 const helskarmKnapp = $('#bHelskarm');

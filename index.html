@@ -12,7 +12,7 @@
    IDEA: en fältbiologs illustrerade karta över en öken som grönskar där man gått.
    PICTURE: kartan själv fyller skärmen; sand blir gräs, buskar och träd längs promenaderna.
    COLOUR and TYPE: sandtoner för öknen, naturgrönt för liv, solgult för XP; Nunito.
-   LAYOUT: helskärmskarta låst mot norr, HUD överst, kompass (följer telefonens riktning) och knappar till höger, simulatorfält nederst. */
+   LAYOUT: helskärmskarta låst mot norr (spel, verklig eller blandad), HUD överst, kompass (följer telefonens riktning) och knappar till höger, simulatorfält nederst. */
 :root{color-scheme:light dark;
   --panel:light-dark(rgba(255,255,255,.93),rgba(19,28,23,.92));
   --ink:light-dark(#17241c,#e6eee8);--mjuk:light-dark(#5b6b61,#9fb2a6);
@@ -51,6 +51,9 @@ button:disabled{opacity:.45}
 #bHelskarm .ut,:root:fullscreen #bHelskarm .in{display:none}:root:fullscreen #bHelskarm .ut{display:block}
 #zoom{position:fixed;left:8px;bottom:calc(var(--simh,210px) + 10px);z-index:5;display:flex;flex-direction:column;gap:8px}
 #zoom button{width:52px;height:52px;padding:0;font-size:26px;line-height:1}
+#zoom #bKarta{font-size:11px;line-height:1.15}
+#osmkalla{position:fixed;right:8px;bottom:calc(var(--simh,210px) + 60px);z-index:5;font-size:11px;font-weight:700;padding:2px 8px;border-radius:8px;background:rgba(255,255,255,.85);color:#333}
+#osmkalla a{color:inherit}
 #skala{position:fixed;left:70px;bottom:calc(var(--simh,210px) + 12px);z-index:5;font-size:12px;font-weight:800;color:#2a2116;text-shadow:0 0 3px #fff8e8,0 0 3px #fff8e8;pointer-events:none}
 #skala i{display:block;height:8px;margin-top:2px;border:2px solid #2a2116;border-top:0;box-shadow:0 1px 0 #fff8e8}
 #notknapp{position:fixed;right:8px;bottom:calc(var(--simh,210px) + 10px);z-index:9;background:var(--sol);color:#1d1a0e;box-shadow:0 3px 12px rgba(0,0,0,.3)}
@@ -144,6 +147,7 @@ textarea{width:100%;min-height:110px;border-radius:12px;border:1px solid var(--l
 <div id="las"><div class="panel"><b>Spelet är låst</b>Över 8 km/h är spelinteraktionen låst. Registreringen och naturens uppvaknande fortsätter. Stanna för att använda spelet.</div></div>
 
 <div id="zoom" role="group" aria-label="Zoom">
+  <button id="bKarta" title="Byt karta: spel, verklig eller blandat" aria-label="Karta: spelkarta">Karta<br>Spel</button>
   <button id="bHelskarm" title="Helskärm" aria-label="Helskärm" aria-pressed="false" hidden>
     <svg class="in" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
     <svg class="ut" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>
@@ -151,6 +155,7 @@ textarea{width:100%;min-height:110px;border-radius:12px;border:1px solid var(--l
   <button id="bZoomIn" title="Zooma in" aria-label="Zooma in">+</button>
   <button id="bZoomUt" title="Zooma ut" aria-label="Zooma ut">−</button>
 </div>
+<div id="osmkalla" hidden>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-bidragsgivare</div>
 <div id="skala" aria-live="off"><span id="skalaText">50 m</span><i id="skalaStreck"></i></div>
 
 <button id="notknapp">Anteckning</button>
@@ -179,6 +184,6 @@ textarea{width:100%;min-height:110px;border-radius:12px;border:1px solid var(--l
 <div id="toast" role="status"></div>
 <input type="file" id="gpxfil" accept=".gpx,application/gpx+xml,application/xml,text/xml" hidden>
 
-<script type="module" src="js/spel.js?v=3"></script>
+<script type="module" src="js/spel.js?v=4"></script>
 </body>
 </html>

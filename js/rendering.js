@@ -1,7 +1,9 @@
 // Kartrendering på canvas: offscreen-bild 1000×1000 (1 px per 10 m-ruta) med öken och
-// växtlighet, plus handritad dekor vid inzoomning.
+// växtlighet, plus handritad dekor vid inzoomning. Kartläget väljer vad som ligger underst:
+// spel (öknen), verklig (OpenStreetMap) eller blandat (OpenStreetMap med grönskan ovanpå).
 import { MARK, STORLEK, RUTA, MITT } from './varld.js';
 import { NPH } from './natur.js';
+import { skapaKartlager } from './osm.js';
 
 // Ökenfärger per marktyp.
 const MARKFARG = [];
@@ -120,11 +122,17 @@ export function skapaRitare(canvas, varld, N) {
   const ctx = canvas.getContext('2d');
   const off = document.createElement('canvas'); off.width = off.height = STORLEK;
   const octx = off.getContext('2d'), img = octx.createImageData(STORLEK, STORLEK);
+  // Bara växtligheten, genomskinlig där inget växer: läggs över den verkliga kartan i blandat läge
+  const gron = document.createElement('canvas'); gron.width = gron.height = STORLEK;
+  const gctx = gron.getContext('2d'), gimg = gctx.createImageData(STORLEK, STORLEK);
+  const osm = skapaKartlager();
   let smutsig = true;
 
   function uppdateraRuta(i) {
-    const c = farg(varld.typ[i], varld.fukt[i], N.stadium[i], N.besok[i] > 0, i), o = i * 4;
+    const st = N.stadium[i], c = farg(varld.typ[i], varld.fukt[i], st, N.besok[i] > 0, i), o = i * 4;
     img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+    if (st > 0) { const [v, t] = VAXTFARG[st]; gimg.data[o] = v[0]; gimg.data[o + 1] = v[1]; gimg.data[o + 2] = v[2]; gimg.data[o + 3] = Math.round(255 * t); }
+    else gimg.data[o + 3] = 0;
     smutsig = true;
   }
   function uppdateraAlla() { for (let i = 0; i < STORLEK * STORLEK; i++) uppdateraRuta(i); }
@@ -166,7 +174,7 @@ export function skapaRitare(canvas, varld, N) {
     ctx.fillStyle = 'rgba(140,200,110,.35)'; ctx.beginPath(); ctx.ellipse(cx - 1, cy - 2.8, 2.4, 0.9, 0, 0, 7); ctx.fill();
   }
 
-  function dekor(kam, w, h) {
+  function dekor(kam, w, h, baraVaxt = false) {
     const hornen = [[0, 0], [w, 0], [0, h], [w, h]].map(([a, b]) => skarmTillVarld(a, b, kam));
     const xs = hornen.map(p => p.x), ys = hornen.map(p => p.y);
     const x0 = Math.max(0, Math.floor(Math.min(...xs) / RUTA)), x1 = Math.min(STORLEK - 1, Math.floor(Math.max(...xs) / RUTA));
@@ -175,7 +183,7 @@ export function skapaRitare(canvas, varld, N) {
     for (let ry = y0; ry <= y1; ry++) for (let rx = x0; rx <= x1; rx++) {
       const i = ry * STORLEK + rx, t = varld.typ[i], st = N.stadium[i];
       const x = rx * RUTA, y = ry * RUTA, h1 = hash(i + 7), h2 = hash(i + 99991);
-      if (st <= 1) {
+      if (st <= 1 && !baraVaxt) {
         switch (t) {
           case MARK.DYN:
             if (h1 < 0.45) { ctx.strokeStyle = 'rgba(176,140,90,.55)'; ctx.beginPath(); ctx.moveTo(x, y + 6); ctx.quadraticCurveTo(x + 5, y + 3 + h2 * 2, x + 10, y + 6); ctx.stroke(); }
@@ -203,13 +211,20 @@ export function skapaRitare(canvas, varld, N) {
   function rita(kam, spelare, opt) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2), w = canvas.clientWidth, h = canvas.clientHeight;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
-    if (smutsig) { octx.putImageData(img, 0, 0); smutsig = false; }
+    if (smutsig) { octx.putImageData(img, 0, 0); gctx.putImageData(gimg, 0, 0); smutsig = false; }
+    const lage = opt.hemma ? opt.kartlage || 'spel' : 'spel';   // utan hemma vet vi inte var i verkligheten öknen ligger
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#7d6548'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = lage === 'spel' ? '#7d6548' : '#e8e4dc'; ctx.fillRect(0, 0, w, h);
+    if (lage !== 'spel') osm.rita(ctx, kam, opt.hemma, MITT, w, h, dpr);
     ctx.translate(w / 2, h / 2); ctx.scale(kam.zoom, kam.zoom); ctx.translate(-kam.x, -kam.y);
     ctx.imageSmoothingEnabled = kam.zoom < 1.2;
-    ctx.drawImage(off, 0, 0, STORLEK * RUTA, STORLEK * RUTA);
-    if (kam.zoom >= 1.2) dekor(kam, w, h);
+    if (lage === 'spel') {
+      ctx.drawImage(off, 0, 0, STORLEK * RUTA, STORLEK * RUTA);
+      if (kam.zoom >= 1.2) dekor(kam, w, h);
+    } else if (lage === 'blandat') {
+      ctx.globalAlpha = 0.8; ctx.drawImage(gron, 0, 0, STORLEK * RUTA, STORLEK * RUTA); ctx.globalAlpha = 1;
+      if (kam.zoom >= 1.2) dekor(kam, w, h, true);
+    }
     if (opt.oaser) for (const o of opt.oaser) ritaOas(ctx, o, kam.zoom, opt.tid || 0);   // bara ritad ovanpå, ändrar ingen mark
     if (opt.rutt && opt.rutt.length > 1) {
       ctx.strokeStyle = 'rgba(40,90,200,.75)'; ctx.lineWidth = 2.5 / kam.zoom; ctx.lineJoin = 'round';

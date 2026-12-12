@@ -241,47 +241,54 @@ const KARTLAGEN = ['spel', 'verklig', 'blandat'];
 const KARTKNAPP = { spel: 'Spel', verklig: 'Verklig', blandat: 'Blandat' };
 const KARTTEXT = { spel: 'Spelkarta', verklig: 'Verklig karta', blandat: 'Blandat: verklig karta med grönskan' };
 let kartlage = KARTLAGEN.includes(lagra.las(KARTNYCKEL)) ? lagra.las(KARTNYCKEL) : 'spel';
+let gronProcent = Math.max(10, Math.min(100, Number(lagra.las(GRONNYCKEL)) || 85));
+const kartmeny = $('#kartmeny'), kartKnapp = $('#bKarta'), gronReglage = $('#gronskaReglage'), gronText = $('#gronskaText');
+gronReglage.value = gronProcent; gronText.textContent = `${gronProcent} %`;
+
+// Visar det läge som faktiskt gäller (utan hemma alltid spelkartan) på knappen och i menyn.
 function visaKartlage() {
-  const visas = S.hemma ? kartlage : 'spel', knapp = $('#bKarta');
-  if (knapp.dataset.lage !== visas) {
-    knapp.dataset.lage = visas; knapp.innerHTML = `Karta<br>${KARTKNAPP[visas]}`;
-    knapp.setAttribute('aria-label', `Karta: ${KARTTEXT[visas].toLowerCase()}`);
-  }
+  const visas = S.hemma ? kartlage : 'spel';
+  if (kartKnapp.dataset.lage === visas) return;
+  kartKnapp.dataset.lage = visas; kartKnapp.innerHTML = `Karta<br>${KARTKNAPP[visas]}`;
+  kartKnapp.setAttribute('aria-label', `Karta: ${KARTTEXT[visas].toLowerCase()}`);
+  for (const b of kartmeny.querySelectorAll('.kartval')) b.setAttribute('aria-pressed', b.dataset.lage === visas);
+  gronReglage.disabled = visas !== 'blandat'; kartmeny.classList.toggle('av', visas !== 'blandat');
   $('#osmkalla').hidden = visas === 'spel';
-  const gr = $('#gronska'), visaGr = visas === 'blandat';
-  if (gr.hidden === visaGr) { gr.hidden = !visaGr; if (!visaGr) stangGronska(); }
+}
+function valjKartlage(lage) {
+  if (lage !== 'spel' && !S.hemma) { toast('Importera en promenad först, så vet spelet var den verkliga kartan ligger'); return; }
+  kartlage = lage; lagra.skriv(KARTNYCKEL, kartlage); visaKartlage();
 }
 
-// Grönskans synlighet i blandat läge. Brickan visar procenten; ett tryck fäller ut reglaget,
-// som fälls ihop av sig självt efter en stund utan användning eller när man trycker på kartan.
-const GRON_STANG_MS = 2500;
-let gronProcent = Math.max(10, Math.min(100, Number(lagra.las(GRONNYCKEL)) || 85)), gronTimer = 0, gronDrar = false;
-const gronEl = $('#gronska'), gronKnapp = $('#bGronska'), gronReglage = $('#gronskaReglage');
-gronReglage.value = gronProcent; $('#gronskaText').textContent = `${gronProcent} %`;
-function stangGronska() {
-  clearTimeout(gronTimer); gronDrar = false;
-  gronEl.classList.remove('oppen'); gronKnapp.setAttribute('aria-expanded', 'false');
+// Kartmenyn: en smal list som Karta öppnar och stänger. Den stängs av sig själv 4 s efter
+// senaste aktivitet i den. Tiden startas om vid varje rörelse, inte när fingret lyfts:
+// telefoner skickar inte alltid den signalen från ett reglage.
+const KARTMENY_MS = 4000;
+let kartmenyTimer = 0;
+const kartmenyOppen = () => kartmeny.classList.contains('oppen');
+function aktivitetKartmeny() {
+  if (!kartmenyOppen()) return;
+  clearTimeout(kartmenyTimer); kartmenyTimer = setTimeout(stangKartmeny, KARTMENY_MS);
+  kartmeny.classList.remove('raknar'); void kartmeny.offsetWidth; kartmeny.classList.add('raknar');   // linjen börjar om
 }
-function stangGronskaSnart() { clearTimeout(gronTimer); if (!gronDrar) gronTimer = setTimeout(stangGronska, GRON_STANG_MS); }
-gronKnapp.onclick = () => {
-  if (gronEl.classList.contains('oppen')) { stangGronska(); return; }
-  gronEl.classList.add('oppen'); gronKnapp.setAttribute('aria-expanded', 'true'); stangGronskaSnart();
-};
-gronReglage.addEventListener('input', () => {
-  gronProcent = Number(gronReglage.value); $('#gronskaText').textContent = `${gronProcent} %`; stangGronskaSnart();
-});
+function oppnaKartmeny() {
+  kartmeny.classList.add('oppen'); kartmeny.inert = false; kartKnapp.setAttribute('aria-expanded', 'true');
+  aktivitetKartmeny();
+}
+function stangKartmeny() {
+  clearTimeout(kartmenyTimer);
+  kartmeny.classList.remove('oppen', 'raknar'); kartmeny.inert = true; kartKnapp.setAttribute('aria-expanded', 'false');
+}
+kartKnapp.onclick = () => { if (kartmenyOppen()) stangKartmeny(); else oppnaKartmeny(); };
+for (const b of kartmeny.querySelectorAll('.kartval')) b.onclick = () => valjKartlage(b.dataset.lage);
+for (const t of ['pointerdown', 'pointermove', 'input', 'keydown']) kartmeny.addEventListener(t, aktivitetKartmeny);
+kartmeny.addEventListener('keydown', e => { if (e.key === 'Escape') { stangKartmeny(); kartKnapp.focus(); } });
+gronReglage.addEventListener('input', () => { gronProcent = Number(gronReglage.value); gronText.textContent = `${gronProcent} %`; });
 gronReglage.addEventListener('change', () => lagra.skriv(GRONNYCKEL, String(gronProcent)));
-gronReglage.addEventListener('pointerdown', () => { gronDrar = true; clearTimeout(gronTimer); });
-for (const t of ['pointerup', 'pointercancel']) gronReglage.addEventListener(t, () => { gronDrar = false; stangGronskaSnart(); });
-gronReglage.addEventListener('focus', () => { if (gronReglage.matches(':focus-visible')) clearTimeout(gronTimer); });   // tangentbord: håll öppet medan den har fokus
-gronReglage.addEventListener('blur', stangGronskaSnart);
-gronEl.addEventListener('keydown', e => { if (e.key === 'Escape') { stangGronska(); gronKnapp.focus(); } });
-canvas.addEventListener('pointerdown', () => { if (gronEl.classList.contains('oppen')) stangGronska(); });
-$('#bKarta').onclick = () => {
-  if (!S.hemma) { toast('Importera en promenad först, så vet spelet var den verkliga kartan ligger'); return; }
-  kartlage = KARTLAGEN[(KARTLAGEN.indexOf(kartlage) + 1) % KARTLAGEN.length];
-  lagra.skriv(KARTNYCKEL, kartlage); visaKartlage(); toast(KARTTEXT[kartlage]);
-};
+canvas.addEventListener('pointerdown', () => { if (kartmenyOppen()) stangKartmeny(); });
+// Listans överkant följer poängrutans underkant, som blir lägre när chipsen radbryts på smala skärmar.
+const matHud = () => document.documentElement.style.setProperty('--hudb', `${Math.round($('#hud').getBoundingClientRect().bottom)}px`);
+new ResizeObserver(matHud).observe($('#hud')); matHud();
 
 // ---------- Helskärm ----------
 const helskarmKnapp = $('#bHelskarm');

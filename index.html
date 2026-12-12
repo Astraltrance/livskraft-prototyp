@@ -12,7 +12,7 @@
    IDEA: en fältbiologs illustrerade karta över en öken som grönskar där man gått.
    PICTURE: kartan själv fyller skärmen; sand blir gräs, buskar och träd längs promenaderna.
    COLOUR and TYPE: sandtoner för öknen, naturgrönt för liv, solgult för XP; Nunito.
-   LAYOUT: helskärmskarta låst mot norr, HUD överst, kompass och knappar till höger, simulatorfält nederst. */
+   LAYOUT: helskärmskarta låst mot norr, HUD överst, kompass (följer telefonens riktning) och knappar till höger, simulatorfält nederst. */
 :root{color-scheme:light dark;
   --panel:light-dark(rgba(255,255,255,.93),rgba(19,28,23,.92));
   --ink:light-dark(#17241c,#e6eee8);--mjuk:light-dark(#5b6b61,#9fb2a6);
@@ -43,8 +43,10 @@ button:disabled{opacity:.45}
 .chip.full{background:var(--liv);color:#fff}.chip.begransad{background:var(--varn);color:#fff}.chip.last{background:var(--las);color:#fff}
 #hoger{position:fixed;right:8px;top:calc(max(8px,env(safe-area-inset-top)) + 118px);display:flex;flex-direction:column;gap:8px;z-index:5}
 #hoger button{width:52px;height:52px;padding:0;font-size:12px;line-height:1.1}
-#kompass{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;pointer-events:none}
-#kompass svg{width:44px;height:44px;display:block}
+#hoger #kompass{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;padding:0;background:var(--panel)}
+#kompass svg{width:44px;height:44px;display:block;overflow:visible}
+#kompassRos{transform-origin:22px 22px}
+#kompass .sikte{display:none}#kompass.aktiv .sikte{display:block}
 #bHelskarm svg{width:24px;height:24px;display:block;margin:auto}
 #bHelskarm .ut,:root:fullscreen #bHelskarm .in{display:none}:root:fullscreen #bHelskarm .ut{display:block}
 #zoom{position:fixed;left:8px;bottom:calc(var(--simh,210px) + 10px);z-index:5;display:flex;flex-direction:column;gap:8px}
@@ -123,13 +125,16 @@ textarea{width:100%;min-height:110px;border-radius:12px;border:1px solid var(--l
 </div>
 
 <div id="hoger">
-  <div id="kompass" class="panel" role="img" aria-label="Kompass: norr är alltid uppåt">
+  <button id="kompass" class="panel" aria-label="Kompass: norr är uppåt" title="Kompass">
     <svg viewBox="0 0 44 44" aria-hidden="true">
-      <circle cx="22" cy="22" r="20" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="1.5"/>
-      <path d="M22 10 27 23H17Z" fill="#c2453b"/><path d="M22 36 27 23H17Z" fill="currentColor" fill-opacity=".45"/>
-      <text x="22" y="9" text-anchor="middle" font-size="8" font-weight="800" fill="currentColor">N</text>
+      <g id="kompassRos">
+        <circle cx="22" cy="22" r="20" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="1.5"/>
+        <path d="M22 10 27 23H17Z" fill="#c2453b"/><path d="M22 36 27 23H17Z" fill="currentColor" fill-opacity=".45"/>
+        <text x="22" y="9" text-anchor="middle" font-size="8" font-weight="800" fill="currentColor">N</text>
+      </g>
+      <path class="sikte" d="M22 0.5 24.5 4H19.5Z" fill="var(--liv)"/>
     </svg>
-  </div>
+  </button>
   <button id="bCentrera" title="Centrera på mig">Mig</button>
   <button id="bBoost" class="kraverStopp" title="Riktad livskraft">Boost</button>
   <button id="bImport" class="kraverStopp" title="Importera promenad">Import</button>

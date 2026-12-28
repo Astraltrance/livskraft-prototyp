@@ -1,10 +1,11 @@
 // Verklig karta: kartrutor från OpenStreetMap ritade under spelet, i samma koordinater
 // som importerade promenader (hemma i världens mitt, x österut, y söderut, norr upp).
 // Rutorna hämtas bara för det som syns och sparas i ett litet minne. Ingen spellogik.
-import { latLonTillVarld, varldTillLatLon } from './gpx.js?v=4';
+import { latLonTillVarld, varldTillLatLon } from './gpx.js?v=5';
 
 const RUT_URL = (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
-const MIN_Z = 3, MAX_Z = 19, MAX_MINNE = 400, MAX_SYNLIGA = 120, FORALDRAR = 4;
+const MIN_Z = 3, MAX_Z = 17;   // finare rutor skulle visa OpenStreetMap nästan exakt var spelaren tittar
+const MAX_MINNE = 400, MAX_SYNLIGA = 120, FORALDRAR = 4;
 const M_PER_RUTPX_Z0 = 156543.034;   // meter per kartrutepixel vid ekvatorn och zoomnivå 0
 
 // Web Mercator: kartrutans kant ↔ longitud/latitud

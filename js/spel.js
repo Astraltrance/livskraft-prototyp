@@ -2,19 +2,20 @@
 import { FARDSATT, XP_TABELL, xpForAvsnitt, levelKrav, nivaBonus, laggTillXp, sakerhetslage, formatYta, rensaTillstand, skalstock } from './regler.js';
 import { skapaVarld, STORLEK, RUTA, MITT, MARK_NAMN } from './varld.js';
 import { NPH, STADIER, radie, skapaNatur, passera, vaxa, sprid, boost, gronYtaM2, raknaStadier } from './natur.js';
-import { lasGpx, promenadId, tillVarld, segment, lokalDag } from './gpx.js?v=4';
+import { lasGpx, promenadId, tillVarld, segment, lokalDag, grovHemma, utanPlats } from './gpx.js?v=5';
 import { kodaNatur, avkodaNatur, kodaLista, avkodaLista } from './sparning.js';
 import { FPH, skapaForrad, tjana, spendera, koaPass } from './forrad.js';
 import { OPH, LIV, nyOas, hojNivaer, tillampaOaser, spridOaser } from './oaser.js';
-import { skapaKamera, skapaRitare, ritaFigur, KARAKTARER } from './rendering.js?v=5';
+import { skapaKamera, skapaRitare, ritaFigur, KARAKTARER } from './rendering.js?v=6';
 import { startaKompass } from './kompass.js?v=3';
 import { oppnaPanel, stangPanel, panelId, dialog, toast, esc } from './paneler.js';
 
 {
 const $ = s => document.querySelector(s);
-const NYCKEL = 'livskraft-proto-v1', NOTNYCKEL = 'livskraft-proto-noter', KARTNYCKEL = 'livskraft-proto-kartlage', GRONNYCKEL = 'livskraft-proto-gronska';
+const NYCKEL = 'livskraft-proto-v1', NOTNYCKEL = 'livskraft-proto-noter', KARTNYCKEL = 'livskraft-proto-kartlage', GRONNYCKEL = 'livskraft-proto-gronska', KARTOKNYCKEL = 'livskraft-proto-karta-ok';
 const DYGN = 86400000, MAX_IKAPP_DYGN = 30, UPPSPELNING_MS = 6000;
-const lagra = { las(k) { try { return localStorage.getItem(k); } catch { return null; } }, skriv(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } } };
+const lagra = { las(k) { try { return localStorage.getItem(k); } catch { return null; } }, skriv(k, v) { try { localStorage.setItem(k, v); return true; } catch { return false; } },
+  tabort(k) { try { localStorage.removeItem(k); } catch { /* lagringen är avstängd */ } } };
 const tal = (n, d = 1) => n.toLocaleString('sv-SE', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 const varld = skapaVarld(42);
@@ -36,7 +37,7 @@ function nollstallNatur() {
 }
 
 // ---------- Sparning ----------
-const sparData = () => JSON.stringify({ v: 2, S: { ...S, sparadVid: Date.now(), forrad: { ...S.forrad, mal: kodaLista(S.forrad.mal) } }, natur: kodaNatur(N) });
+const sparData = (tillstand = S) => JSON.stringify({ v: 2, S: { ...tillstand, sparadVid: Date.now(), forrad: { ...S.forrad, mal: kodaLista(S.forrad.mal) } }, natur: kodaNatur(N) });
 let sparFelVisat = false;
 function spara() {
   if (lagra.skriv(NYCKEL, sparData())) { sparFelVisat = false; return; }
@@ -241,7 +242,8 @@ startaKompass($('#kompass'), $('#kompassRos'), toast);
 const KARTLAGEN = ['spel', 'verklig', 'blandat'];
 const KARTKNAPP = { spel: 'Spel', verklig: 'Verklig', blandat: 'Blandat' };
 const KARTTEXT = { spel: 'Spelkarta', verklig: 'Verklig karta', blandat: 'Blandat: verklig karta med grönskan' };
-let kartlage = KARTLAGEN.includes(lagra.las(KARTNYCKEL)) ? lagra.las(KARTNYCKEL) : 'spel';
+// Verklig karta hämtas först när spelaren har godkänt det, även om läget redan var valt i en äldre version.
+let kartlage = lagra.las(KARTOKNYCKEL) && KARTLAGEN.includes(lagra.las(KARTNYCKEL)) ? lagra.las(KARTNYCKEL) : 'spel';
 let gronProcent = Math.max(10, Math.min(100, Number(lagra.las(GRONNYCKEL)) || 85));
 const kartmeny = $('#kartmeny'), kartKnapp = $('#bKarta'), gronReglage = $('#gronskaReglage'), gronText = $('#gronskaText');
 gronReglage.value = gronProcent; gronText.textContent = `${gronProcent} %`;
@@ -256,8 +258,13 @@ function visaKartlage() {
   gronReglage.disabled = visas !== 'blandat'; kartmeny.classList.toggle('av', visas !== 'blandat');
   $('#osmkalla').hidden = visas === 'spel';
 }
-function valjKartlage(lage) {
+async function valjKartlage(lage) {
   if (lage !== 'spel' && !S.hemma) { toast('Importera en promenad först, så vet spelet var den verkliga kartan ligger'); return; }
+  if (lage !== 'spel' && !lagra.las(KARTOKNYCKEL)) {
+    const svar = await dialog('Den verkliga kartan hämtas från OpenStreetMap. De får då din IP-adress och ser vilket område du tittar på, ofta där du bor. Dina promenader skickas inte.', ['Avbryt', 'Visa kartan']);
+    if (svar !== 'Visa kartan') return;
+    lagra.skriv(KARTOKNYCKEL, '1');
+  }
   kartlage = lage; lagra.skriv(KARTNYCKEL, kartlage); visaKartlage();
 }
 
@@ -414,7 +421,7 @@ function importera(text) {
   try { pkt = lasGpx(text); } catch (e) { dialog(`${e.message}. Välj en GPX-fil som exporterats från Samsung Health.`); return; }
   const id = promenadId(pkt);
   if (S.importerade.includes(id)) { dialog('Den här promenaden är redan importerad. Naturen har redan fått den.'); return; }
-  const hemma = S.hemma || { lat: pkt[0].lat, lon: pkt[0].lon };
+  const hemma = S.hemma || grovHemma(pkt[0]);
   const { pts, utanfor } = tillVarld(pkt, hemma, MITT, MITT);
   const segs = segment(pts);
   if (!segs.length) { dialog('Rutten innehåller ingen rörelse inom öknen.'); return; }
@@ -541,7 +548,8 @@ function uppdateraKontroller() {
 function visaInstallningar() {
   const el = oppnaPanel('installningar', 'Inställningar', `
     <div class="knappar"><button id="iRadie" aria-pressed="${S.visaRadie}">Visa livskraftsradie</button></div>
-    <h3>Exportera</h3><p class="liten">Kopiera texten och spara den utanför telefonens webbläsare.</p>
+    <h3>Exportera</h3><p class="liten">Kopiera texten och spara den utanför telefonens webbläsare. Den innehåller var i verkligheten din öken ligger och när du har gått. Ta bort platsen om du ska visa texten för någon.</p>
+    <div class="knappar"><button id="iUtanPlats" aria-pressed="false">Ta bort platsen</button></div>
     <textarea id="iExport" readonly></textarea><div class="knappar"><button id="iKopiera">Kopiera</button></div>
     <h3>Importera</h3><textarea id="iImport" placeholder="Klistra in en export här"></textarea>
     <div class="knappar"><button id="iImportera">Importera</button></div>
@@ -549,6 +557,11 @@ function visaInstallningar() {
     <p class="liten">Anteckningarna sparas separat och påverkas inte.</p>`);
   el.querySelector('#iExport').value = sparData();
   el.querySelector('#iRadie').onclick = e => { S.visaRadie = !S.visaRadie; e.target.setAttribute('aria-pressed', S.visaRadie); };
+  el.querySelector('#iUtanPlats').onclick = e => {
+    const utan = e.target.getAttribute('aria-pressed') !== 'true';
+    e.target.setAttribute('aria-pressed', utan);
+    el.querySelector('#iExport').value = utan ? sparData(utanPlats(S)) : sparData();
+  };
   el.querySelector('#iKopiera').onclick = () => kopiera(el.querySelector('#iExport'));
   el.querySelector('#iImportera').onclick = () => {
     try { laddaFran(el.querySelector('#iImport').value.trim()); simPass = null; aterstallFukt(); ritare.uppdateraAlla(); uppdateraKontroller(); tick(); spara(); stangPanel(); toast('Import klar'); }
@@ -556,6 +569,7 @@ function visaInstallningar() {
   };
   el.querySelector('#iNoll').onclick = async () => {
     if (await dialog('Nollställa level, XP, hemmet och hela den gröna öknen? Det går inte att ångra om du inte har en export.', ['Avbryt', 'Nollställ']) !== 'Nollställ') return;
+    lagra.tabort(`${NYCKEL}-gammal`);
     S = nytt(); nollstallNatur(); simPass = null; aterstallFukt(); ritare.uppdateraAlla(); uppdateraKontroller(); spara(); kam.folj = true; visaKaraktar(true);
   };
 }
@@ -599,7 +613,7 @@ function visaOm() {
     <p>Joysticken, färdsätt, 10×/60× tid och <b>+1 dygn</b> finns för att prova reglerna utan att gå. <b>Farthållare</b> + <b>Skärm av</b> ger säkerhetsbonusen.</p>
     <h3>Inte med</h3>
     <p>Aktivitetsigenkänning, bakgrundsregistrering, riktig karta, arter och fullmånebyte. En webbsida kan inte spåra i bakgrunden, därför GPX-import.</p>
-    <h3>Data</h3><p>Allt sparas bara i den här webbläsaren. Använd Exportera för att spara utanför.</p>`);
+    <h3>Data</h3><p>Spelet och dina promenader sparas bara i den här webbläsaren. Använd Exportera för att spara utanför. Om du väljer Verklig eller Blandat hämtas kartan från OpenStreetMap, som då får din IP-adress och ser vilket område du tittar på.</p>`);
 }
 
 function visaNoter() {

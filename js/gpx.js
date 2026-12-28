@@ -59,6 +59,16 @@ export function tillVarld(pkt, hemma, mittM, maxM) {
   return { pts, utanfor };
 }
 
+// Världens mitt läggs i ett rutnät på ungefär en kilometer i stället för på promenadens första
+// punkt, som oftast är spelarens hem. Kartan och promenaderna räknas från samma mitt och stämmer därför.
+export function grovHemma({ lat, lon }) {
+  const avrunda = (v, steg) => Number((Math.round(v / steg) * steg).toFixed(2));
+  return { lat: avrunda(lat, 0.01), lon: avrunda(lon, 0.02) };
+}
+
+// Speltillstånd som kan delas: utan läge i verkligheten och utan promenadernas tider.
+export const utanPlats = S => ({ ...S, hemma: null, importerade: [] });
+
 // Samma omräkning som tillVarld, åt båda hållen, för en enskild punkt. Används av den
 // verkliga kartan så att kartrutor och promenader hamnar på exakt samma ställe.
 export function latLonTillVarld(lat, lon, hemma, mittM) {

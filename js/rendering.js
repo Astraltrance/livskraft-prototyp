@@ -3,7 +3,7 @@
 // spel (öknen), verklig (OpenStreetMap) eller blandat (OpenStreetMap med grönskan ovanpå).
 import { MARK, STORLEK, RUTA, MITT } from './varld.js';
 import { NPH } from './natur.js';
-import { skapaKartlager } from './osm.js';
+import { skapaKartlager } from './osm.js?v=2';
 
 // Ökenfärger per marktyp.
 const MARKFARG = [];
